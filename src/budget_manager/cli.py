@@ -99,19 +99,47 @@ def cmd_list(args, transactions) -> int:
     return 0
 
 
+LABEL_WIDTH = 18
+COLUMN_WIDTH = 12
+
+
+def print_row(label, values, signed=False) -> None:
+    """Print a label followed by one right-aligned amount per currency."""
+    sign = "+" if signed else ""
+    cells = "".join(f"{value:>{sign}{COLUMN_WIDTH}.2f}" for value in values)
+    print(f"  {label:<{LABEL_WIDTH}}{cells}")
+
+
 def cmd_summary(args, transactions) -> int:
     if args.month:
         transactions = filter_by_month(transactions, args.month)
-    result = summarize(transactions)
     title = f"Summary for {args.month}" if args.month else "Summary (all transactions)"
     print(title)
-    print(f"  Income:   {result['income']:>10.2f}")
-    print(f"  Expenses: {result['expenses']:>10.2f}")
-    print(f"  Balance:  {result['balance']:>+10.2f}")
-    if result["expenses_by_category"]:
+
+    summaries = summarize(transactions)
+    if not summaries:
+        print("  No transactions.")
+        return 0
+
+    currencies = list(summaries)  # already sorted: EUR, USD
+    header = "".join(f"{currency:>{COLUMN_WIDTH}}" for currency in currencies)
+    print(f"  {'':<{LABEL_WIDTH}}{header}")
+
+    print_row("Income", [summaries[c]["income"] for c in currencies])
+    print_row("Expenses", [summaries[c]["expenses"] for c in currencies])
+    print_row("Balance", [summaries[c]["balance"] for c in currencies], signed=True)
+
+    # Every category that has expenses in at least one currency.
+    categories = sorted(
+        {category for s in summaries.values() for category in s["expenses_by_category"]}
+    )
+    if categories:
         print("  Expenses by category:")
-        for category, total in result["expenses_by_category"].items():
-            print(f"    {category:<13} {total:>10.2f}")
+        for category in categories:
+            print_row(
+                f"  {category}",
+                [summaries[c]["expenses_by_category"].get(category, 0) for c in currencies],
+            )
     return 0
 
 

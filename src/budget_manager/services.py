@@ -59,21 +59,28 @@ def filter_by_month(transactions: list[Transaction], month: str) -> list[Transac
 
 
 def summarize(transactions: list[Transaction]) -> dict:
-    """Return income, expenses, balance and expenses by category, rounded to 2."""
-    income = sum(t.amount for t in transactions if t.kind == "income")
-    expenses = sum(t.amount for t in transactions if t.kind == "expense")
+    """Return one summary per currency: {"EUR": {...}, "USD": {...}}.
 
-    by_category = {}
-    for t in transactions:
-        if t.kind == "expense":
-            by_category[t.category] = by_category.get(t.category, 0) + t.amount
+    Amounts in different currencies are never added together.
+    """
+    result = {}
+    for currency in sorted({t.currency for t in transactions}):
+        group = [t for t in transactions if t.currency == currency]
+        income = sum(t.amount for t in group if t.kind == "income")
+        expenses = sum(t.amount for t in group if t.kind == "expense")
 
-    return {
-        "income": round(income, 2),
-        "expenses": round(expenses, 2),
-        "balance": round(income - expenses, 2),
-        "expenses_by_category": {
-            category: round(total, 2)
-            for category, total in sorted(by_category.items())
-        },
-    }
+        by_category = {}
+        for t in group:
+            if t.kind == "expense":
+                by_category[t.category] = by_category.get(t.category, 0) + t.amount
+
+        result[currency] = {
+            "income": round(income, 2),
+            "expenses": round(expenses, 2),
+            "balance": round(income - expenses, 2),
+            "expenses_by_category": {
+                category: round(total, 2)
+                for category, total in sorted(by_category.items())
+            },
+        }
+    return result
