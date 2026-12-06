@@ -66,9 +66,13 @@ def test_currency_is_uppercased():
     assert validate_currency(" eur ") == "EUR"
 
 
+def test_currency_accepts_usd():
+    assert validate_currency(" usd ") == "USD"
+
+
 def test_currency_rejects_unsupported():
     with pytest.raises(ValueError, match="unsupported currency"):
-        validate_currency("USD")
+        validate_currency("GBP")
 
 
 # ---------- validate_date and validate_month ----------

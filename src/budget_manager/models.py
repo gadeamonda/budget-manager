@@ -14,7 +14,7 @@ CATEGORIES = {
     "health",
     "other",
 }
-CURRENCIES = {"EUR"}
+CURRENCIES = {"EUR", "USD"}
 DEFAULT_CURRENCY = "EUR"
 
 # Field order used to save and to check records loaded from JSON.
