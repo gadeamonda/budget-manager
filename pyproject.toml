@@ -7,7 +7,9 @@ authors = [
     { name = "Gabriel Deamond", email = "175671615+gadeamonda@users.noreply.github.com" }
 ]
 requires-python = ">=3.14"
-dependencies = []
+dependencies = [
+    "pandas",
+]
 
 [project.scripts]
 budget = "budget_manager.cli:main"
