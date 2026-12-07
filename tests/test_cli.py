@@ -173,3 +173,36 @@ def test_analyze_missing_file(monkeypatch, tmp_path, capsys):
     use_tmp_folders(monkeypatch, tmp_path)
     assert cli.main(["analyze", "--file", str(tmp_path / "nope.csv")]) == 1
     assert "does not exist" in capsys.readouterr().err
+
+
+
+# ---------- analyze --export ----------
+
+def test_analyze_exports_the_filtered_reports(monkeypatch, tmp_path, capsys):
+    use_tmp_folders(monkeypatch, tmp_path)
+    out = tmp_path / "reports"
+    assert cli.main(["--demo", "analyze", "--month", "2026-10", "--export", str(out)]) == 0
+    assert "Reports exported to" in capsys.readouterr().out
+    monthly = (out / "monthly_summary.csv").read_text(encoding="utf-8").splitlines()
+    assert monthly == [
+        "currency,month,income,expenses,balance",
+        "EUR,2026-10,2500.00,1087.50,1412.50",
+        "USD,2026-10,300.00,184.00,116.00",
+    ]
+
+
+def test_analyze_export_refuses_to_overwrite_the_analyzed_file(tmp_path, capsys):
+    analyzed = tmp_path / "transactions.csv"
+    analyzed.write_bytes(cli.DEMO_SEED.read_bytes())
+    before = analyzed.read_bytes()
+    assert cli.main(["analyze", "--file", str(analyzed), "--export", str(tmp_path)]) == 2
+    assert "would overwrite" in capsys.readouterr().err
+    assert analyzed.read_bytes() == before
+
+
+def test_analyze_export_with_nothing_to_analyze(monkeypatch, tmp_path, capsys):
+    use_tmp_folders(monkeypatch, tmp_path)
+    out = tmp_path / "reports"
+    assert cli.main(["--demo", "analyze", "--month", "2025-01", "--export", str(out)]) == 0
+    assert "Nothing was exported." in capsys.readouterr().out
+    assert not out.exists()

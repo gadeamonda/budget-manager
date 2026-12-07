@@ -93,6 +93,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     analyze.add_argument("--month", help="only this year-month, YYYY-MM")
     analyze.add_argument("--category", help="only this category, e.g. food")
+    analyze.add_argument(
+        "--export", type=Path, default=None, metavar="FOLDER",
+        help="also write the reports as CSV files in this folder",
+    )
 
     import_cmd = commands.add_parser("import", help="add transactions from a CSV or JSON file")
     import_cmd.add_argument(
@@ -210,6 +214,7 @@ def cmd_analyze(args, transactions) -> int:
     # this command needs it, so add, list and summary stay fast.
     from budget_manager.analysis import (
         category_ranking,
+        export_reports,
         filter_frame,
         monthly_summary,
         overview,
@@ -226,15 +231,25 @@ def cmd_analyze(args, transactions) -> int:
     if category:
         selection.append(f"category {category}")
     # Path relative to the current folder: shorter, and the same on every computer.
-    source = os.path.relpath(args.file if args.file is not None else args.data)
+    analyzed_file = args.file if args.file is not None else args.data
+    source = os.path.relpath(analyzed_file)
     print(f"Analysis of {source} ({', '.join(selection) or 'all transactions'})")
     print()
 
     df = filter_frame(transactions_to_frame(transactions), month, category)
     if df.empty:
         print("No transactions to analyze.")
+        if args.export is not None:
+            print("Nothing was exported.")
         return 0
 
+    # Export first: if the folder is wrong, the error comes before any table.
+    if args.export is not None:
+        try:
+            paths = export_reports(df, args.export, analyzed_file)
+        except OSError as error:
+            raise StorageError(f"cannot export to {args.export}: {error}") from None
+        
     totals = overview(df)
     print_table("Overview", totals)
     print_table("Monthly summary", monthly_summary(df))
@@ -255,6 +270,10 @@ def cmd_analyze(args, transactions) -> int:
         print("No expenses.")
     else:
         print(ranking.to_string(float_format="{:.2f}".format))
+
+    if args.export is not None:
+        print()
+        print(f"Reports exported to {args.export}: {', '.join(p.name for p in paths)}")
     return 0
 
 
