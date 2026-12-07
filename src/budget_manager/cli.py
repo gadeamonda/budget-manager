@@ -192,17 +192,17 @@ def cmd_import(args, transactions) -> int:
 def cmd_analyze(args, transactions) -> int:
     # Imported here, not at the top: pandas takes a moment to load, and only
     # this command needs it, so add, list and summary stay fast.
-    from budget_manager.analysis import expenses_by_category, load_csv, monthly_totals
-
-    csv_path = args.data.with_suffix(".csv")
-    export_csv(csv_path, transactions)
-    print_notice(f"Analysis file updated: {csv_path}")
+    from budget_manager.analysis import (
+        expenses_by_category,
+        monthly_totals,
+        transactions_to_frame,
+    )
 
     if not transactions:
         print("No transactions to analyze.")
         return 0
 
-    df = load_csv(csv_path)
+    df = transactions_to_frame(transactions)
     print("Monthly totals")
     print(monthly_totals(df).to_string(float_format="{:.2f}".format))
     print()

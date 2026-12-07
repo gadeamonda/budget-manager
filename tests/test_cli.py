@@ -53,15 +53,13 @@ def test_interactive_first_run_can_import(monkeypatch, tmp_path):
     assert len(read_json(tmp_path / "prod" / "transactions.json")) == 27
 
 
-def test_analyze_rebuilds_the_csv(monkeypatch, tmp_path, capsys):
+def test_analyze_reads_the_data_file_directly(monkeypatch, tmp_path, capsys):
     use_tmp_folders(monkeypatch, tmp_path)
     assert cli.main(["--demo", "analyze"]) == 0
-    csv_path = tmp_path / "demo" / "transactions.csv"
-    assert csv_path.exists()
     output = capsys.readouterr().out
     assert "Monthly totals" in output
     assert "Expenses by category" in output
-
+    assert not (tmp_path / "demo" / "transactions.csv").exists()  # no CSV copy any more
 
 
 
