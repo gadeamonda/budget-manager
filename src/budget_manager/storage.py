@@ -23,7 +23,7 @@ class StorageError(Exception):
     """
 
 
-def _read_json_list(path: Path) -> list:
+def read_json_list(path: Path) -> list:
     """Return the JSON list stored in path, or raise StorageError."""
     try:
         text = path.read_text(encoding="utf-8")
@@ -78,7 +78,7 @@ def load_transactions(path: Path) -> tuple[list[Transaction], list[str]]:
     path = Path(path)
     if not path.exists():
         return [], []
-    return parse_records(_read_json_list(path))
+    return parse_records(read_json_list(path))
 
 
 def _read_csv_rows(path: Path) -> list[dict]:
@@ -108,7 +108,7 @@ def read_import_file(path: Path) -> tuple[list[Transaction], list[str]]:
     if suffix == ".csv":
         records = _read_csv_rows(path)
     elif suffix == ".json":
-        records = _read_json_list(path)
+        records = read_json_list(path)
     else:
         raise StorageError(f"{path} must be a .csv or .json file")
 
