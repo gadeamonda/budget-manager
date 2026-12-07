@@ -144,3 +144,32 @@ def test_analyze_rejects_an_invalid_filter(monkeypatch, tmp_path, capsys):
     use_tmp_folders(monkeypatch, tmp_path)
     assert cli.main(["--demo", "analyze", "--month", "2026-13"]) == 2
     assert cli.main(["--demo", "analyze", "--category", "pizza"]) == 2
+
+
+
+
+def test_analyze_file_skips_invalid_records(monkeypatch, tmp_path, capsys):
+    use_tmp_folders(monkeypatch, tmp_path)
+    path = FIXTURES / "invalid_transactions.csv"
+    before = path.read_bytes()
+    assert cli.main(["analyze", "--file", str(path)]) == 0
+    captured = capsys.readouterr()
+    assert "13 invalid record(s) left out of the analysis" in captured.err
+    assert "EUR                  3 2500.00    868.50  1631.50" in captured.out
+    assert path.read_bytes() == before
+    assert not (tmp_path / "prod").exists()  # the data file was not involved
+
+
+def test_analyze_file_and_data_give_the_same_report(monkeypatch, tmp_path, capsys):
+    use_tmp_folders(monkeypatch, tmp_path)
+    cli.main(["--demo", "analyze"])
+    from_data = capsys.readouterr().out.split("\n", 1)[1]  # without the "Analysis of" line
+    cli.main(["analyze", "--file", str(cli.DEMO_SEED)])
+    from_file = capsys.readouterr().out.split("\n", 1)[1]
+    assert from_file == from_data
+
+
+def test_analyze_missing_file(monkeypatch, tmp_path, capsys):
+    use_tmp_folders(monkeypatch, tmp_path)
+    assert cli.main(["analyze", "--file", str(tmp_path / "nope.csv")]) == 1
+    assert "does not exist" in capsys.readouterr().err

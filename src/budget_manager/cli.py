@@ -87,6 +87,10 @@ def build_parser() -> argparse.ArgumentParser:
     analyze = commands.add_parser(
         "analyze", help="overview, monthly summary and expense ranking (pandas)"
     )
+    analyze.add_argument(
+        "--file", type=Path, default=None,
+        help="analyze this CSV or JSON file instead of your data (invalid records are skipped)",
+    )
     analyze.add_argument("--month", help="only this year-month, YYYY-MM")
     analyze.add_argument("--category", help="only this category, e.g. food")
 
@@ -222,7 +226,7 @@ def cmd_analyze(args, transactions) -> int:
     if category:
         selection.append(f"category {category}")
     # Path relative to the current folder: shorter, and the same on every computer.
-    source = os.path.relpath(args.data)
+    source = os.path.relpath(args.file if args.file is not None else args.data)
     print(f"Analysis of {source} ({', '.join(selection) or 'all transactions'})")
     print()
 
@@ -252,6 +256,19 @@ def cmd_analyze(args, transactions) -> int:
     else:
         print(ranking.to_string(float_format="{:.2f}".format))
     return 0
+
+
+def cmd_analyze_file(args) -> int:
+    """analyze --file: the same analysis, on the valid records of a CSV or JSON file."""
+    transactions, errors = validate_source(args.file)
+    for message in errors:
+        print(f"warning: skipped {message}", file=sys.stderr)
+    if errors:
+        print_notice(
+            f"{len(errors)} invalid record(s) left out of the analysis; "
+            f"{args.file} was not modified."
+        )
+    return cmd_analyze(args, transactions)
 
 
 def cmd_validate(args) -> int:
@@ -377,9 +394,12 @@ def main(argv: list[str] | None = None) -> int:
         args.data = folder / DATA_FILE
 
     try:
-        # validate only reads the given file: no data file, no first run.
+        # validate and analyze --file only read the given file:
+        # no data file, no first run.
         if args.command == "validate":
             return cmd_validate(args)
+        if args.command == "analyze" and args.file is not None:
+            return cmd_analyze_file(args)
 
         # First run of a mode: only for the default files, never for --data.
         if default_file and not args.data.exists() and args.command not in NO_FIRST_RUN:
