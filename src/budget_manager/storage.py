@@ -11,7 +11,7 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
-from budget_manager.models import Transaction
+from budget_manager.models import FIELDS, Transaction
 from budget_manager.validation import parse_record
 
 
@@ -130,6 +130,30 @@ def save_transactions(path: Path, transactions: list[Transaction]) -> None:
         with open(temporary, "w", encoding="utf-8") as stream:
             json.dump(data, stream, indent=2, ensure_ascii=False)
             stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def export_csv(path: Path, transactions: list[Transaction]) -> None:
+    """Write the transactions to a CSV file for analysis, safely.
+
+    The JSON file stays the only source: this CSV is a copy that analyze
+    rebuilds every time, so it is never edited by hand. Same safe write as
+    save_transactions: a temporary file replaces the target in one step.
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+
+    try:
+        with open(temporary, "w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, fieldnames=FIELDS)
+            writer.writeheader()
+            for t in transactions:
+                writer.writerow(t.to_dict())
             stream.flush()
             os.fsync(stream.fileno())
         temporary.replace(path)

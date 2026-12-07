@@ -16,7 +16,8 @@ from budget_manager.storage import (
     backup,
     load_transactions,
     save_transactions,
-    read_import_file
+    read_import_file,
+    export_csv
 )
 
 TRANSACTIONS = [
@@ -257,3 +258,19 @@ def test_import_rejects_other_extensions(tmp_path):
 def test_import_missing_file_is_an_error(tmp_path):
     with pytest.raises(StorageError, match="does not exist"):
         read_import_file(tmp_path / "nope.csv")
+
+
+# ---------- export_csv ----------
+
+def test_export_csv_then_import_gives_same_transactions(tmp_path):
+    path = tmp_path / "transactions.csv"
+    export_csv(path, TRANSACTIONS)
+    assert read_import_file(path) == (TRANSACTIONS, [])
+
+
+def test_export_csv_replaces_the_old_file(tmp_path):
+    path = tmp_path / "transactions.csv"
+    export_csv(path, TRANSACTIONS)
+    export_csv(path, TRANSACTIONS[:1])
+    transactions, _ = read_import_file(path)
+    assert len(transactions) == 1
