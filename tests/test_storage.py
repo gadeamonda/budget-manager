@@ -1,7 +1,7 @@
 """Tests for storage.py: real files, each test in its own temporary folder.
 
 tmp_path is a pytest fixture: a new empty folder (a pathlib.Path) for every
-test, deleted afterwards. Tests never touch data/transactions.json.
+test, deleted afterwards. Tests never touch data/prod/ or data/demo.
 """
 
 import json

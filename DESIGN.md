@@ -2,7 +2,7 @@
 
 ## Main decision: JSON storage instead of CSV
 
-Transactions are stored as a JSON list in `data/transactions.json`, although the
+Transactions are stored as a JSON list in `data/prod/transactions.json`, although the
 course template uses `sample_transactions.csv`. JSON keeps native types (numbers
 stay numbers, so `amount` needs no conversion on load), maps directly to the
 `Transaction.to_dict()` structure, and leaves room for nested data in later
@@ -20,9 +20,10 @@ cannot leave a half-written file.
 | --- | --- | --- |
 | `models.py` | Transaction schema and allowed values | Read files, print, validate |
 | `validation.py` | Turn raw input into clean values or a clear `ValueError` | Fix ambiguous data silently |
-| `services.py` | Pure budget logic: ids, adding, filtering, summaries | Touch files, print or ask for input |
-| `storage.py` | Load, save and back up the JSON file | Contain budget rules |
-| `cli.py` | Arguments, prompts, output and exit codes | Calculate anything |
+| `services.py` | Pure budget logic: ids, adding, importing, filtering, summaries | Touch files, print or ask for input |
+| `storage.py` | Load and save the JSON file, read CSV/JSON imports, export the analysis CSV, back up | Contain budget rules |
+| `analysis.py` | pandas tables over the exported CSV | Print, or read anything but that CSV |
+| `cli.py` | Arguments, prompts, first run, output and exit codes | Calculate anything |
 
 Both interfaces (command mode and interactive mode) call the same validation,
 services and storage, so a transaction follows the same rules however it is
@@ -64,6 +65,43 @@ entered. Services are pure functions, which makes them testable without files.
   `__init__`, because `validation.py` imports `models.py` to build transactions
   and the reverse import would be circular. The rule is enforced by design:
   transactions are created only through `parse_record` or `add_transaction`.
+
+## Data flow: one source, CSV for input and analysis
+
+## Data flow: one source, CSV only at the edges
+
+    add / interactive  ----------------+
+                                       v
+    CSV or JSON file  --import-->  transactions.json  --analyze-->  transactions.csv  -->  pandas
+       (optional)                      ^
+                                       |
+                list, summary, backup -+ (read only)
+
+- **JSON is the only source.** Every command reads and writes
+  `transactions.json`. Most data is expected to be entered with `add` or
+  `interactive`, starting from an empty file; `import` is an optional way to
+  bring in transactions that already exist elsewhere. CSV appears only at the
+  edges: as one of the input formats for `import` and as the file pandas reads
+  in `analyze`.
+- **The analysis CSV is rebuilt on every `analyze`.** It is never edited and
+  never read by the rest of the program, so it cannot drift from the JSON.
+  Keeping a second copy up to date by hand was rejected for that reason.
+- **Demo and real data live in separate folders** (`data/demo/`,
+  `data/prod/`) with the same file names. `--demo` only changes the folder, so
+  switching to real data means dropping the flag, not cleaning sample records
+  out of the real file.
+- **Import is all or nothing.** One invalid row cancels the whole import, for
+  the same reason invalid records block saving: a partial import would drop
+  data silently. Imported ids are renumbered after the existing ones, because
+  the ids in a file only identify rows within that file.
+- **CSV and JSON imports share the validation.** Both are turned into a list of
+  dicts and go through `parse_record`, so a rule cannot apply to one format and
+  not the other.
+- **The first run never waits for input in command mode.** `add`, `list` or
+  `summary` may run from scripts, so they create the file and print a hint;
+  only `interactive`, where a person is typing, asks a question.
+- **pandas is imported only by `analyze`.** It takes a moment to load, and the
+  other commands do not need it.
 
 ## Backup failure policy
 
