@@ -62,7 +62,7 @@ plan only had command mode, which did not meet the "multiple entries without
 restarting" requirement. AI output needed to be checked against the course
 requirements, not just against whether it runs.
 
-## Practice: import, two currencies and pandas analysis
+## Practice 2: import, two currencies and pandas analysis
 
 Branch `feature/analysis-pandas`. This part was done as practice for working
 with Git and GitHub: one branch, small commits, each one checked before the
