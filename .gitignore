@@ -13,3 +13,4 @@ wheels/
 # Project data and backups
 backups/
 data/*/transactions.json
+reports/
