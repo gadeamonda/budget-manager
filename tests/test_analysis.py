@@ -2,8 +2,10 @@
 analyze does, and the tests check the pandas tables."""
 
 from budget_manager.analysis import (
-    expenses_by_category,
-    monthly_totals,
+    category_ranking,
+    filter_frame,
+    monthly_summary,
+    overview,
     transactions_to_frame,
 )
 from budget_manager.models import Transaction
@@ -24,23 +26,73 @@ def test_frame_has_real_types_and_month():
     assert list(df["month"]) == ["2026-09", "2026-09", "2026-09", "2026-10", "2026-10"]
 
 
-def test_monthly_totals_per_currency_and_month():
-    table = monthly_totals(transactions_to_frame(TRANSACTIONS))
+# ---------- normal summaries ----------
+# EUR: income 2500; expenses 18.5 + 6.5 (food) + 700 (housing) = 725.
+# USD: one expense of 64 (food).
+
+def test_overview_per_currency():
+    table = overview(transactions_to_frame(TRANSACTIONS))
+    assert table.loc["EUR"].to_dict() == {
+        "transactions": 4, "income": 2500.0, "expenses": 725.0, "balance": 1775.0,
+    }
+    assert table.loc["USD"].to_dict() == {
+        "transactions": 1, "income": 0.0, "expenses": 64.0, "balance": -64.0,
+    }
+
+
+def test_monthly_summary_per_currency_and_month():
+    table = monthly_summary(transactions_to_frame(TRANSACTIONS))
     assert table.loc[("EUR", "2026-09"), "income"] == 2500.0
-    assert table.loc[("EUR", "2026-09"), "expense"] == 25.0
+    assert table.loc[("EUR", "2026-09"), "expenses"] == 25.0
     assert table.loc[("EUR", "2026-09"), "balance"] == 2475.0
     # October in EUR has no income: the column is still there, with 0.
     assert table.loc[("EUR", "2026-10"), "income"] == 0
     assert table.loc[("USD", "2026-10"), "balance"] == -64.0
 
 
-def test_expenses_by_category_keeps_currencies_apart():
-    table = expenses_by_category(transactions_to_frame(TRANSACTIONS))
-    assert list(table.columns) == ["EUR", "USD"]
-    assert table.loc["food", "EUR"] == 25.0
-    assert table.loc["food", "USD"] == 64.0
-    assert table.loc["housing", "USD"] == 0
-    assert table.index[0] == "housing"  # largest first
+def test_category_ranking_highest_first_within_each_currency():
+    table = category_ranking(transactions_to_frame(TRANSACTIONS))
+    assert list(table.index) == [("EUR", "housing"), ("EUR", "food"), ("USD", "food")]
+    assert list(table["rank"]) == [1, 2, 1]
+    assert list(table["expenses"]) == [700.0, 25.0, 64.0]
+
+
+def test_category_share_uses_the_total_of_its_own_currency():
+    table = category_ranking(transactions_to_frame(TRANSACTIONS))
+    assert table.loc[("EUR", "housing"), "share_pct"] == 96.55  # 700 / 725
+    assert table.loc[("EUR", "food"), "share_pct"] == 3.45      # 25 / 725
+    assert table.loc[("USD", "food"), "share_pct"] == 100.0     # 64 / 64, not / 789
+
+
+# ---------- filters ----------
+
+def test_filter_by_month():
+    df = filter_frame(transactions_to_frame(TRANSACTIONS), month="2026-09")
+    assert list(df["id"]) == ["T001", "T002", "T003"]
+
+
+def test_filter_by_category():
+    df = filter_frame(transactions_to_frame(TRANSACTIONS), category="food")
+    assert list(df["id"]) == ["T002", "T003", "T005"]
+
+
+def test_filter_by_month_and_category():
+    df = filter_frame(transactions_to_frame(TRANSACTIONS), month="2026-10", category="food")
+    assert list(df["id"]) == ["T005"]
+    assert overview(df).loc["USD", "expenses"] == 64.0
+
+
+def test_filter_without_matches_is_empty():
+    df = filter_frame(transactions_to_frame(TRANSACTIONS), month="2025-01")
+    assert df.empty
+
+
+# ---------- boundary cases ----------
+
+def test_only_income_has_zero_expenses_and_no_ranking():
+    df = filter_frame(transactions_to_frame(TRANSACTIONS), category="salary")
+    assert overview(df).loc["EUR", "expenses"] == 0.0
+    assert category_ranking(df).empty  # nothing to divide: analyze shows N/A
 
 
 def test_frame_of_no_transactions_is_empty():
