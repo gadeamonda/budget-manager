@@ -7,6 +7,7 @@ and turns errors into exit codes:
 """
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from budget_manager.storage import (
     save_transactions,
 )
 from budget_manager.sources import validate_source
+from budget_manager.validation import validate_category, validate_month
 
 # Absolute paths computed from this file, so the program works from any folder
 # (cli.py -> budget_manager -> src -> project root).
@@ -82,7 +84,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     commands.add_parser("interactive", help="enter several transactions in a session")
 
-    commands.add_parser("analyze", help="rebuild the analysis CSV and analyze it with pandas")
+    analyze = commands.add_parser(
+        "analyze", help="overview, monthly summary and expense ranking (pandas)"
+    )
+    analyze.add_argument("--month", help="only this year-month, YYYY-MM")
+    analyze.add_argument("--category", help="only this category, e.g. food")
 
     import_cmd = commands.add_parser("import", help="add transactions from a CSV or JSON file")
     import_cmd.add_argument(
@@ -188,25 +194,63 @@ def cmd_import(args, transactions) -> int:
     print(f"Imported {len(imported)} transaction(s) into {args.data} ({len(updated)} in total).")
     return 0
 
+def print_table(title, table) -> None:
+    """Print a title and a pandas table, amounts with 2 decimals."""
+    print(title)
+    print(table.to_string(float_format="{:.2f}".format))
+    print()
+
+
 def cmd_analyze(args, transactions) -> int:
     # Imported here, not at the top: pandas takes a moment to load, and only
     # this command needs it, so add, list and summary stay fast.
     from budget_manager.analysis import (
-        expenses_by_category,
-        monthly_totals,
+        category_ranking,
+        filter_frame,
+        monthly_summary,
+        overview,
         transactions_to_frame,
     )
 
-    if not transactions:
+    # Same rules as everywhere else: a wrong month or category is invalid input.
+    month = validate_month(args.month) if args.month else None
+    category = validate_category(args.category) if args.category else None
+
+    selection = []
+    if month:
+        selection.append(f"month {month}")
+    if category:
+        selection.append(f"category {category}")
+    # Path relative to the current folder: shorter, and the same on every computer.
+    source = os.path.relpath(args.data)
+    print(f"Analysis of {source} ({', '.join(selection) or 'all transactions'})")
+    print()
+
+    df = filter_frame(transactions_to_frame(transactions), month, category)
+    if df.empty:
         print("No transactions to analyze.")
         return 0
 
-    df = transactions_to_frame(transactions)
-    print("Monthly totals")
-    print(monthly_totals(df).to_string(float_format="{:.2f}".format))
-    print()
-    print("Expenses by category")
-    print(expenses_by_category(df).to_string(float_format="{:.2f}".format))
+    totals = overview(df)
+    print_table("Overview", totals)
+    print_table("Monthly summary", monthly_summary(df))
+
+    # The denominator of share_pct is each currency's total expenses. With no
+    # expenses in a currency there is nothing to divide: show N/A instead.
+    denominators = [
+        f"{currency} {total:.2f}" if total > 0 else f"{currency} 0.00, share N/A"
+        for currency, total in totals["expenses"].items()
+    ]
+    print("Expense ranking")
+    print(
+        "share_pct = category expenses / total expenses of the same currency "
+        f"({'; '.join(denominators)})"
+    )
+    ranking = category_ranking(df)
+    if ranking.empty:
+        print("No expenses.")
+    else:
+        print(ranking.to_string(float_format="{:.2f}".format))
     return 0
 
 

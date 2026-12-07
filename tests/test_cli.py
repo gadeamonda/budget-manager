@@ -57,8 +57,8 @@ def test_analyze_reads_the_data_file_directly(monkeypatch, tmp_path, capsys):
     use_tmp_folders(monkeypatch, tmp_path)
     assert cli.main(["--demo", "analyze"]) == 0
     output = capsys.readouterr().out
-    assert "Monthly totals" in output
-    assert "Expenses by category" in output
+    assert "Monthly summary" in output
+    assert "Expense ranking" in output
     assert not (tmp_path / "demo" / "transactions.csv").exists()  # no CSV copy any more
 
 
@@ -102,3 +102,45 @@ def test_import_invalid_file_imports_nothing(tmp_path):
     assert cli.main(["--data", str(path), "import",
                      str(FIXTURES / "invalid_transactions.csv")]) == 1
     assert path.read_bytes() == before  # all or nothing: not even the 3 valid rows
+
+
+
+
+# ---------- analyze: the same reports for the data file and for any file ----------
+
+def test_analyze_demo_data(monkeypatch, tmp_path, capsys):
+    use_tmp_folders(monkeypatch, tmp_path)
+    assert cli.main(["--demo", "analyze"]) == 0
+    output = capsys.readouterr().out
+    assert "Overview" in output
+    assert "Monthly summary" in output
+    assert "(EUR 3248.95; USD 184.00)" in output  # the denominators of share_pct
+    assert "housing           1   2550.00      78.49" in output
+
+
+def test_analyze_with_filters(monkeypatch, tmp_path, capsys):
+    use_tmp_folders(monkeypatch, tmp_path)
+    assert cli.main(["--demo", "analyze", "--month", "2026-10", "--category", "food"]) == 0
+    output = capsys.readouterr().out
+    assert "(month 2026-10, category food)" in output
+    assert "(EUR 117.50; USD 64.00)" in output
+
+
+def test_analyze_shows_na_when_there_are_no_expenses(monkeypatch, tmp_path, capsys):
+    use_tmp_folders(monkeypatch, tmp_path)
+    assert cli.main(["--demo", "analyze", "--category", "salary"]) == 0
+    output = capsys.readouterr().out
+    assert "EUR 0.00, share N/A" in output
+    assert "No expenses." in output
+
+
+def test_analyze_filter_without_matches(monkeypatch, tmp_path, capsys):
+    use_tmp_folders(monkeypatch, tmp_path)
+    assert cli.main(["--demo", "analyze", "--month", "2025-01"]) == 0
+    assert "No transactions to analyze." in capsys.readouterr().out
+
+
+def test_analyze_rejects_an_invalid_filter(monkeypatch, tmp_path, capsys):
+    use_tmp_folders(monkeypatch, tmp_path)
+    assert cli.main(["--demo", "analyze", "--month", "2026-13"]) == 2
+    assert cli.main(["--demo", "analyze", "--category", "pizza"]) == 2
