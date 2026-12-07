@@ -22,18 +22,8 @@ class StorageError(Exception):
     """
 
 
-def load_transactions(path: Path) -> tuple[list[Transaction], list[str]]:
-    """Return (valid transactions, error messages) from the JSON file.
-
-    - File does not exist -> ([], []): the first add will create it.
-    - File is not valid JSON, or is not a list -> StorageError.
-      Never an empty list: saving afterwards would erase the data.
-    - Invalid or duplicated records are skipped and reported in the errors.
-    """
-    path = Path(path)
-    if not path.exists():
-        return [], []
-
+def _read_json_list(path: Path) -> list:
+    """Return the JSON list stored in path, or raise StorageError."""
     try:
         text = path.read_text(encoding="utf-8")
         data = json.loads(text)
@@ -50,11 +40,18 @@ def load_transactions(path: Path) -> tuple[list[Transaction], list[str]]:
             f"{path} must contain a JSON list of transactions, "
             f"got {type(data).__name__}. The file was not modified."
         )
+    return data
 
+
+def parse_records(records: list) -> tuple[list[Transaction], list[str]]:
+    """Validate raw records (dicts). Return (valid transactions, error messages).
+
+    Invalid records and repeated ids are skipped and reported, never fixed.
+    """
     transactions = []
     errors = []
     seen_ids = set()
-    for index, record in enumerate(data, start=1):
+    for index, record in enumerate(records, start=1):
         try:
             transaction = parse_record(record, index)
         except ValueError as error:
@@ -67,6 +64,20 @@ def load_transactions(path: Path) -> tuple[list[Transaction], list[str]]:
         transactions.append(transaction)
 
     return transactions, errors
+
+
+def load_transactions(path: Path) -> tuple[list[Transaction], list[str]]:
+    """Return (valid transactions, error messages) from the JSON file.
+
+    - File does not exist -> ([], []): the first add will create it.
+    - File is not valid JSON, or is not a list -> StorageError.
+      Never an empty list: saving afterwards would erase the data.
+    - Invalid or duplicated records are skipped and reported in the errors.
+    """
+    path = Path(path)
+    if not path.exists():
+        return [], []
+    return parse_records(_read_json_list(path))
 
 
 def save_transactions(path: Path, transactions: list[Transaction]) -> None:
