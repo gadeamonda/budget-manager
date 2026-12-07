@@ -20,6 +20,7 @@ from budget_manager.services import (
 from budget_manager.storage import (
     StorageError,
     backup,
+    export_csv,
     load_transactions,
     read_import_file,
     save_transactions,
@@ -82,6 +83,8 @@ def build_parser() -> argparse.ArgumentParser:
     backup_cmd.add_argument("--backup-dir", type=Path, default=DEFAULT_BACKUPS)
 
     commands.add_parser("interactive", help="enter several transactions in a session")
+
+    commands.add_parser("analyze", help="rebuild the analysis CSV and analyze it with pandas")
 
     import_cmd = commands.add_parser("import", help="add transactions from a CSV or JSON file")
     import_cmd.add_argument(
@@ -183,6 +186,26 @@ def cmd_import(args, transactions) -> int:
     print(f"Imported {len(imported)} transaction(s) into {args.data} ({len(updated)} in total).")
     return 0
 
+def cmd_analyze(args, transactions) -> int:
+    # Imported here, not at the top: pandas takes a moment to load, and only
+    # this command needs it, so add, list and summary stay fast.
+    from budget_manager.analysis import expenses_by_category, load_csv, monthly_totals
+
+    csv_path = args.data.with_suffix(".csv")
+    export_csv(csv_path, transactions)
+    print_notice(f"Analysis file updated: {csv_path}")
+
+    if not transactions:
+        print("No transactions to analyze.")
+        return 0
+
+    df = load_csv(csv_path)
+    print("Monthly totals")
+    print(monthly_totals(df).to_string(float_format="{:.2f}".format))
+    print()
+    print("Expenses by category")
+    print(expenses_by_category(df).to_string(float_format="{:.2f}".format))
+    return 0
 
 def cmd_backup(args) -> int:
     destination = backup(
@@ -318,6 +341,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_list(args, transactions)
         elif args.command == "summary":
             return cmd_summary(args, transactions)
+        elif args.command == "analyze":
+            return cmd_analyze(args, transactions)
         elif args.command == "import":
             return cmd_import(args, transactions)
         elif args.command == "interactive":
