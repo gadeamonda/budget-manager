@@ -2,8 +2,8 @@
 
 A command-line personal budget manager. Record income and expenses by category,
 store them in a local JSON file, get summary reports (total expenses, remaining
-balance and a breakdown by category), import existing data from CSV or JSON,
-and analyze it month by month with pandas.
+balance and a breakdown by category), check and import existing data from CSV
+or JSON, and analyze it month by month with pandas.
 
 Every input is validated before it is saved: amounts must be positive, categories
 and currencies must come from an allowed list, and dates must be real ISO dates.
@@ -59,6 +59,7 @@ uv run budget summary --month 2026-11
 uv run budget backup
 uv run budget backup backup.json
 uv run budget --help
+uv run budget validate data/demo/sample_transactions.csv
 uv run budget import data/demo/sample_transactions.csv
 uv run budget analyze
 ```
@@ -75,8 +76,9 @@ entered either way follows exactly the same rules.
 | `summary` | Income, expenses, balance and expenses by category | `--month YYYY-MM` |
 | `backup [FILE]` | Copies the data file to FILE, or to `backups/` with a timestamp | `--keep N` (default 7, timestamped backups only), `--backup-dir` |
 | `interactive` | Enters several transactions in one session | |
-| `import FILE` | Adds the transactions of a CSV or JSON file (all or nothing) | |
-| `analyze` | Rebuilds the analysis CSV and shows monthly totals and expenses by category (pandas) | |
+| `validate FILE` | Checks a CSV or JSON file and lists every invalid record. Writes nothing | |
+| `import FILE` | Validates a CSV or JSON file and adds its transactions (all or nothing) | |
+| `analyze` | Shows monthly totals and expenses by category (pandas) | |
 
 ### Demo and real data
 
@@ -109,7 +111,7 @@ uv run budget --data /tmp/test.json add 10 --category food
 | Code | Meaning | Example |
 | --- | --- | --- |
 | 0 | Success | Transaction saved, list shown |
-| 1 | Data file or backup problem | Corrupt JSON, invalid records when adding or importing, nothing to back up |
+| 1 | Data file or backup problem | Corrupt JSON, missing columns, invalid records found by `validate` or `import`, nothing to back up |
 | 2 | Invalid input | Negative amount, unknown category, impossible date |
 
 Errors and warnings are printed to stderr, so normal output can be redirected
@@ -133,8 +135,9 @@ negative amount or `2026-13-01` is rejected with a message explaining why.
 
 Transactions are stored as a JSON list in `data/prod/transactions.json` (or
 `data/demo/transactions.json` with `--demo`). Data files are not tracked by
-Git because they hold personal data. JSON is the only source; CSV is used for
-input (`import`) and for analysis (`analyze`). See `DESIGN.md` for why.
+Git because they hold personal data. JSON is the only storage; CSV and JSON
+files from outside are only read, by `validate` and `import`. See `DESIGN.md`
+for why.
 
 ```json
 [
@@ -169,20 +172,63 @@ skipped and why.
   exit 1 and the line and column of the problem. The file is never modified.
 
 
-## Importing and analyzing
+## Checking, importing and analyzing
 
-**Import.** `budget import FILE` reads a `.csv` or `.json` file with the fields
-`id, date, kind, category, amount, currency` and adds its transactions:
+**Validate.** `budget validate FILE` checks a `.csv` or `.json` file with the
+fields `id, date, kind, category, amount, currency` and reports on it. It
+never modifies the file and never touches your data. Problems are found at two
+levels:
 
-- Every row goes through the same validation as the data file.
-- **All or nothing:** if any row is invalid, nothing is imported and every
-  error is listed (exit 1).
+- **The whole file** is rejected, with one message, when it does not exist, is
+  not `.csv` or `.json`, is empty, is not valid JSON or not a JSON list, or
+  when a CSV header does not have exactly the six columns (in any order). A
+  CSV row with more values than columns also rejects the file, because there
+  is no way to know which value is the extra one.
+- **Each record** is checked with the same rules as the data file (see
+  *Validation rules*). An invalid record is listed with its number, its id and
+  the reason; it is never corrected. `Record 1` is the first row after the
+  header.
+- **Duplicate ids:** the first record with an id is kept and every later one is
+  reported as `duplicate id`. The program cannot know which one is right, so
+  it does not choose.
+
+`tests/fixtures/invalid_transactions.csv` is the sample of invalid cases: a
+duplicate id, impossible dates, negative, zero, empty, `abc` and `inf` amounts,
+an unknown category, kind and currency, and a wrong id.
+
+```bash
+uv run budget validate tests/fixtures/invalid_transactions.csv
+```
+
+```text
+tests/fixtures/invalid_transactions.csv: 16 record(s), 3 valid, 13 invalid.
+  Record 3 (T002): duplicate id
+  Record 4 (T003): date must be a real date in YYYY-MM-DD format, got '2026-13-01'
+  Record 5 (T004): date must be a real date in YYYY-MM-DD format, got '2026-02-30'
+  Record 6 (T005): amount must be > 0, got -45.0
+  ...
+import accepts only files with no invalid records.
+```
+
+```bash
+uv run budget validate tests/fixtures/invalid_missing_column.csv
+```
+
+```text
+error: tests/fixtures/invalid_missing_column.csv is missing column(s): currency. Required columns: id, date, kind, category, amount, currency
+```
+
+**Import.** `budget import FILE` runs exactly the same check first, then adds
+the transactions:
+
+- **All or nothing:** if any record is invalid, nothing is imported and every
+  error is listed (exit 1). Run `validate` first to see the problems without
+  trying to import.
 - The file's ids are replaced by the next free ids, so they never clash with
   the ones already in use.
 
-**Analyze.** `budget analyze` exports the transactions to `transactions.csv`,
-next to the JSON file, and reads it with pandas. The CSV is rebuilt on every
-run, so it always matches the JSON; do not edit it by hand.
+**Analyze.** `budget analyze` reads the data file and turns its transactions
+into a pandas DataFrame directly; no intermediate CSV file is written.
 
 ```text
 Monthly totals
@@ -211,9 +257,11 @@ uv run pytest -v
 
 Tests use temporary folders and never touch `data/prod/` or `data/demo/`. They
 cover validation rules, budget logic, safe saving (including a simulated disk
-failure in the middle of a write), backups, CSV and JSON import, the first run
-of each mode, and the pandas analysis. The invalid files used by the tests are
-in `tests/fixtures/`.
+failure in the middle of a write), backups, checking CSV and JSON files
+(missing or unexpected columns, rows with too many or too few values, invalid
+records, duplicate ids, missing and empty files), `validate` and `import`, the
+first run of each mode, and the pandas analysis. The invalid files used by the
+tests are in `tests/fixtures/`.
 
 ## Known limitations
 
@@ -230,6 +278,11 @@ in `tests/fixtures/`.
 - **Importing the same file twice duplicates its transactions.** Ids are
   renumbered on import, so the program cannot tell a repeated import from new
   transactions.
+- **A CSV must have exactly the six columns.** An extra column such as `notes`
+  rejects the file; remove it before importing.
+- **A CSV row with too many values rejects the whole file**, and the message
+  shows pandas' own description of the line. A row with too few values is
+  reported as an invalid record instead.
 
 ## Project structure
 
@@ -239,8 +292,9 @@ budget-manager/
 │   ├── models.py       # Transaction schema and allowed values
 │   ├── validation.py   # Input rules and error messages
 │   ├── services.py     # Budget logic (pure functions)
-│   ├── storage.py      # JSON load/save, CSV/JSON import, CSV export, backups
-│   ├── analysis.py     # pandas tables over the exported CSV
+│   ├── storage.py      # JSON load/save of the data file, backups
+│   ├── sources.py      # Read and validate CSV (pandas) and JSON files from outside
+│   ├── analysis.py     # Transactions to DataFrame, pandas tables
 │   ├── cli.py          # Commands, interactive mode, first run, exit codes
 │   └── __main__.py     # Allows `python -m budget_manager`
 ├── tests/
