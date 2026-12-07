@@ -25,6 +25,12 @@ module, and rejected or changed suggestions that did not fit the course.
 - Two interfaces: command mode and interactive mode.
 - Not checking that a category matches its kind (accepted as a known limitation).
 - Not committing the real data file.
+- One data source: JSON stays the storage, and the CSV for pandas is rebuilt
+  on every `analyze` (the AI first suggested reading the course CSV directly).
+- Supporting USD with one summary function that always returns every currency,
+  shown as one column per currency.
+- Separate `data/demo/` and `data/prod/` folders, and the first-run behaviour:
+  import a CSV or JSON file, or start from an empty file.
 
 ## Prompts used (summarized)
 
@@ -55,3 +61,43 @@ fit the course: it used tools we have not seen (`@dataclass`) and its first
 plan only had command mode, which did not meet the "multiple entries without
 restarting" requirement. AI output needed to be checked against the course
 requirements, not just against whether it runs.
+
+## Practice: import, two currencies and pandas analysis
+
+Branch `feature/analysis-pandas`. This part was done as practice for working
+with Git and GitHub: one branch, small commits, each one checked before the
+next step.
+
+### How the work was split
+
+| Part | Who wrote it | My part |
+| --- | --- | --- |
+| Two currencies (`models.py`, `services.summarize`, `summary` columns) | AI, step by step | Asked how a mixed EUR/USD summary would work, chose one function over two, asked for one column per currency; typed each change and ran the tests |
+| `import` (`storage.read_import_file`, `services.import_transactions`) | AI | Decided that import must accept both CSV and JSON and end in the same JSON file |
+| Demo and prod folders, first run (`cli.py`) | AI, from my idea | Proposed `data/demo` and `data/prod`, and that a real first run should offer an import or start empty |
+| `export_csv`, `analysis.py`, `analyze` | AI | Chose to rebuild the analysis CSV on every run instead of keeping a second copy |
+| Tests (`test_cli.py`, `test_analysis.py`, new tests in the others) | AI | Ran them after every step |
+| `README.md`, `DESIGN.md` | AI, from my decisions | Corrected the data flow: the first draft implied data always comes from an import, but most data is entered from scratch with `add` |
+| Git (branch, staging, commits, push) | Me, guided by AI | Learned to stage files before committing and to keep one change per commit |
+
+### Problems found while checking
+
+- The AI's checks found two bugs in existing code: amounts such as `inf` and
+  `nan` were accepted as valid (found by running the course's invalid CSV), and
+  `pyproject.toml` did not match `uv.lock`.
+- My own mistakes, found by running the tests or reading the output: a test
+  pasted into `validation.py` instead of the test file, parts of the `import`
+  command missing in `cli.py`, and a Markdown list item indented by mistake.
+
+### Prompts used (summarized, translated from Spanish)
+
+- "Guide me step by step to practise working with GitHub: check the state and
+  open a branch."
+- "Where is the path to the JSON file defined? Should it point to the CSV?",
+  then "I feel it should all work with one source".
+- "How do I fix the implications of having two currencies?", "what if each
+  currency is a column?"
+- "I'm thinking of data/demo and data/prod; on a real first run it should
+  offer to import a JSON or CSV, or create the JSON."
+- "Give me the step by step" for each part, and "check that it is right" after
+  each commit.
