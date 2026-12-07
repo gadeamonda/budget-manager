@@ -5,7 +5,6 @@ test, deleted afterwards. Tests never touch data/prod/ or data/demo.
 """
 
 import json
-from pathlib import Path
 
 import pytest
 
@@ -16,8 +15,6 @@ from budget_manager.storage import (
     backup,
     load_transactions,
     save_transactions,
-    read_import_file,
-    export_csv
 )
 
 TRANSACTIONS = [
@@ -202,75 +199,3 @@ def test_backup_with_destination_does_not_delete_other_backups(tmp_path):
 
     assert len(list(backup_dir.iterdir())) == 5
 
-
-# ---------- read_import_file ----------
-
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-FIXTURES = PROJECT_ROOT / "tests" / "fixtures"
-SAMPLE_CSV = PROJECT_ROOT / "data" / "demo" / "sample_transactions.csv"
-
-
-def test_import_sample_csv_is_all_valid():
-    transactions, errors = read_import_file(SAMPLE_CSV)
-    assert len(transactions) == 27
-    assert errors == []
-    assert {t.currency for t in transactions} == {"EUR", "USD"}
-
-
-def test_import_invalid_csv_reports_every_bad_row():
-    transactions, errors = read_import_file(FIXTURES / "invalid_transactions.csv")
-    assert [t.id for t in transactions] == ["T001", "T002", "T015"]
-    assert len(errors) == 13
-    assert any("duplicate id" in message for message in errors)
-
-
-def test_import_csv_with_missing_column():
-    transactions, errors = read_import_file(FIXTURES / "invalid_missing_column.csv")
-    assert transactions == []
-    assert all("missing field(s): currency" in message for message in errors)
-
-
-def test_import_json_uses_the_same_validation():
-    transactions, errors = read_import_file(FIXTURES / "invalid_transactions.json")
-    assert len(transactions) == 3
-    assert len(errors) == 3
-
-
-def test_import_csv_row_with_extra_values(tmp_path):
-    path = tmp_path / "extra.csv"
-    path.write_text(
-        "id,date,kind,category,amount,currency\n"
-        "T001,2026-09-01,expense,food,5,EUR,oops\n",
-        encoding="utf-8",
-    )
-    transactions, errors = read_import_file(path)
-    assert transactions == []
-    assert "unexpected field(s)" in errors[0]
-
-
-def test_import_rejects_other_extensions(tmp_path):
-    path = tmp_path / "data.txt"
-    path.write_text("hello", encoding="utf-8")
-    with pytest.raises(StorageError, match="must be a .csv or .json file"):
-        read_import_file(path)
-
-
-def test_import_missing_file_is_an_error(tmp_path):
-    with pytest.raises(StorageError, match="does not exist"):
-        read_import_file(tmp_path / "nope.csv")
-
-
-# ---------- export_csv ----------
-
-def test_export_csv_then_import_gives_same_transactions(tmp_path):
-    path = tmp_path / "transactions.csv"
-    export_csv(path, TRANSACTIONS)
-    assert read_import_file(path) == (TRANSACTIONS, [])
-
-
-def test_export_csv_replaces_the_old_file(tmp_path):
-    path = tmp_path / "transactions.csv"
-    export_csv(path, TRANSACTIONS)
-    export_csv(path, TRANSACTIONS[:1])
-    transactions, _ = read_import_file(path)
-    assert len(transactions) == 1
