@@ -102,7 +102,7 @@ cleanly.
 | `amount` | Number greater than 0. The sign comes from `kind`. | Text such as `"18.5"` becomes `18.5` |
 | `kind` | `expense` or `income` | Lowercase, spaces removed |
 | `category` | `salary`, `food`, `transport`, `housing`, `entertainment`, `health`, `other` | Lowercase, spaces removed |
-| `currency` | `EUR` only | Uppercase, spaces removed |
+| `currency` | `EUR` and `USD` | Uppercase, spaces removed |
 | `date` | A real date in exactly `YYYY-MM-DD` format | Spaces removed |
 | `id` | `T` followed by digits, generated automatically | Not changed |
 
@@ -169,7 +169,7 @@ failure in the middle of a write) and backups.
 - **Future dates are accepted**, so planned transactions can be recorded.
 - **No edit or delete command.** Corrections are made by editing the JSON file;
   invalid edits are caught on the next load.
-- **One currency (EUR)** and no exchange rates.
+- **Two currencies (EUR, USD)**, shown in separate columns and no exchange rates.
 - **No locking.** Two programs writing the file at the same moment could lose
   one of the changes. Safe writes prevent half-written files, not concurrent
   updates.

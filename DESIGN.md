@@ -48,6 +48,12 @@ entered. Services are pure functions, which makes them testable without files.
   (exit 1) is deliberately not a subclass of `ValueError` (exit 2), because
   `json.JSONDecodeError` is a `ValueError` and a corrupt file would otherwise be
   reported as a user typing mistake.
+  - **Currencies are summarized separately, never converted.** EUR and USD are
+  both accepted, but adding them together would give a meaningless total, and
+  a fixed exchange rate would be a guess that goes stale. `summarize()` always
+  groups by currency and returns one summary per currency, so there is no way
+  to get a mixed total by accident. `summary` shows one column per currency;
+  a category with no expenses in a currency shows `0.00` there.
 - **Dates are stored as `YYYY-MM-DD` text, not `datetime.date`.** The model
   matches the JSON file with no conversion, and ISO text sorts and filters by
   month with `startswith`. The cost is that the type itself does not guarantee
