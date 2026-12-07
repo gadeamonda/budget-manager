@@ -66,9 +66,13 @@ def test_currency_is_uppercased():
     assert validate_currency(" eur ") == "EUR"
 
 
+def test_currency_accepts_usd():
+    assert validate_currency(" usd ") == "USD"
+
+
 def test_currency_rejects_unsupported():
     with pytest.raises(ValueError, match="unsupported currency"):
-        validate_currency("USD")
+        validate_currency("GBP")
 
 
 # ---------- validate_date and validate_month ----------
@@ -154,3 +158,8 @@ def test_parse_record_without_id_still_has_prefix():
 def test_parse_record_rejects_non_dict():
     with pytest.raises(ValueError, match="must be an object"):
         parse_record("T010", 10)
+
+@pytest.mark.parametrize("bad", ["inf", "-inf", "nan", float("inf")])
+def test_amount_rejects_infinity_and_nan(bad):
+    with pytest.raises(ValueError, match="finite"):
+        validate_amount(bad)

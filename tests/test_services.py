@@ -11,6 +11,7 @@ from budget_manager.services import (
     filter_by_month,
     next_id,
     summarize,
+    import_transactions
 )
 
 
@@ -96,7 +97,7 @@ def test_filter_by_month_rejects_bad_month():
 # ---------- summarize ----------
 
 def test_summarize_totals_and_categories():
-    result = summarize(filter_by_month(SEPTEMBER_AND_OCTOBER, "2026-09"))
+    result = summarize(filter_by_month(SEPTEMBER_AND_OCTOBER, "2026-09"))["EUR"]
     assert result["income"] == 2500.0
     assert result["expenses"] == 70.0
     assert result["balance"] == 2430.0
@@ -104,13 +105,39 @@ def test_summarize_totals_and_categories():
 
 
 def test_summarize_empty_list():
-    result = summarize([])
-    assert result["balance"] == 0
-    assert result["expenses_by_category"] == {}
+    assert summarize([]) == {}
 
 
 def test_summarize_rounds_float_noise():
     # 0.1 + 0.2 is 0.30000000000000004 with float; the summary shows 0.3.
     transactions = [make("T001", "2026-09-01", "expense", "food", 0.1),
                     make("T002", "2026-09-02", "expense", "food", 0.2)]
-    assert summarize(transactions)["expenses"] == 0.3
+    assert summarize(transactions)["EUR"]["expenses"] == 0.3
+
+def test_summarize_keeps_currencies_apart():
+    transactions = [
+        make("T001", "2026-09-01", "income", "salary", 2500.0),
+        make("T002", "2026-09-02", "expense", "food", 20.0),
+        Transaction("T003", "2026-09-03", "expense", "food", 64.0, "USD"),
+    ]
+    result = summarize(transactions)
+    assert list(result) == ["EUR", "USD"]
+    assert result["EUR"]["balance"] == 2480.0
+    assert result["USD"]["balance"] == -64.0
+    assert result["USD"]["expenses_by_category"] == {"food": 64.0}
+
+# ---------- import_transactions ----------
+
+def test_import_renumbers_after_existing_ids():
+    existing = [make("T001", "2026-09-01", "income", "salary", 2500.0),
+                make("T007", "2026-09-02", "expense", "food", 10.0)]
+    imported = [make("T001", "2026-10-01", "expense", "food", 5.0),
+                make("T002", "2026-10-02", "expense", "transport", 3.0)]
+    result = import_transactions(existing, imported)
+    assert [t.id for t in result] == ["T001", "T007", "T008", "T009"]
+    assert len(existing) == 2  # the original list is not modified
+
+
+def test_import_into_empty_list_starts_at_t001():
+    imported = [make("T050", "2026-10-01", "expense", "food", 5.0)]
+    assert [t.id for t in import_transactions([], imported)] == ["T001"]

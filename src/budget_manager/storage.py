@@ -4,13 +4,14 @@ This module knows about files and JSON. It does not contain budget rules:
 every record it loads goes through validation.parse_record.
 """
 
+import csv
 import json
 import os
 import shutil
 from datetime import datetime
 from pathlib import Path
 
-from budget_manager.models import Transaction
+from budget_manager.models import FIELDS, Transaction
 from budget_manager.validation import parse_record
 
 
@@ -22,18 +23,8 @@ class StorageError(Exception):
     """
 
 
-def load_transactions(path: Path) -> tuple[list[Transaction], list[str]]:
-    """Return (valid transactions, error messages) from the JSON file.
-
-    - File does not exist -> ([], []): the first add will create it.
-    - File is not valid JSON, or is not a list -> StorageError.
-      Never an empty list: saving afterwards would erase the data.
-    - Invalid or duplicated records are skipped and reported in the errors.
-    """
-    path = Path(path)
-    if not path.exists():
-        return [], []
-
+def _read_json_list(path: Path) -> list:
+    """Return the JSON list stored in path, or raise StorageError."""
     try:
         text = path.read_text(encoding="utf-8")
         data = json.loads(text)
@@ -50,11 +41,18 @@ def load_transactions(path: Path) -> tuple[list[Transaction], list[str]]:
             f"{path} must contain a JSON list of transactions, "
             f"got {type(data).__name__}. The file was not modified."
         )
+    return data
 
+
+def parse_records(records: list) -> tuple[list[Transaction], list[str]]:
+    """Validate raw records (dicts). Return (valid transactions, error messages).
+
+    Invalid records and repeated ids are skipped and reported, never fixed.
+    """
     transactions = []
     errors = []
     seen_ids = set()
-    for index, record in enumerate(data, start=1):
+    for index, record in enumerate(records, start=1):
         try:
             transaction = parse_record(record, index)
         except ValueError as error:
@@ -67,6 +65,54 @@ def load_transactions(path: Path) -> tuple[list[Transaction], list[str]]:
         transactions.append(transaction)
 
     return transactions, errors
+
+
+def load_transactions(path: Path) -> tuple[list[Transaction], list[str]]:
+    """Return (valid transactions, error messages) from the JSON file.
+
+    - File does not exist -> ([], []): the first add will create it.
+    - File is not valid JSON, or is not a list -> StorageError.
+      Never an empty list: saving afterwards would erase the data.
+    - Invalid or duplicated records are skipped and reported in the errors.
+    """
+    path = Path(path)
+    if not path.exists():
+        return [], []
+    return parse_records(_read_json_list(path))
+
+
+def _read_csv_rows(path: Path) -> list[dict]:
+    """Return the CSV rows as dicts keyed by the header line, or raise StorageError.
+
+    utf-8-sig also reads files saved by Excel, which start with a hidden mark (BOM).
+    Values beyond the header go under "extra values", so parse_record reports them.
+    """
+    try:
+        with open(path, newline="", encoding="utf-8-sig") as stream:
+            return list(csv.DictReader(stream, restkey="extra values"))
+    except (OSError, UnicodeDecodeError, csv.Error) as error:
+        raise StorageError(f"cannot read {path}: {error}") from None
+
+
+def read_import_file(path: Path) -> tuple[list[Transaction], list[str]]:
+    """Read a CSV or JSON file to import. Return (valid transactions, error messages).
+
+    The extension decides the format. Both give a list of dicts that goes
+    through the same validation as the data file.
+    """
+    path = Path(path)
+    if not path.exists():
+        raise StorageError(f"{path} does not exist")
+
+    suffix = path.suffix.lower()
+    if suffix == ".csv":
+        records = _read_csv_rows(path)
+    elif suffix == ".json":
+        records = _read_json_list(path)
+    else:
+        raise StorageError(f"{path} must be a .csv or .json file")
+
+    return parse_records(records)
 
 
 def save_transactions(path: Path, transactions: list[Transaction]) -> None:
@@ -84,6 +130,30 @@ def save_transactions(path: Path, transactions: list[Transaction]) -> None:
         with open(temporary, "w", encoding="utf-8") as stream:
             json.dump(data, stream, indent=2, ensure_ascii=False)
             stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def export_csv(path: Path, transactions: list[Transaction]) -> None:
+    """Write the transactions to a CSV file for analysis, safely.
+
+    The JSON file stays the only source: this CSV is a copy that analyze
+    rebuilds every time, so it is never edited by hand. Same safe write as
+    save_transactions: a temporary file replaces the target in one step.
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+
+    try:
+        with open(temporary, "w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, fieldnames=FIELDS)
+            writer.writeheader()
+            for t in transactions:
+                writer.writerow(t.to_dict())
             stream.flush()
             os.fsync(stream.fileno())
         temporary.replace(path)

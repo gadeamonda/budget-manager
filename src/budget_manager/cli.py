@@ -11,23 +11,38 @@ import sys
 from pathlib import Path
 
 from budget_manager.models import DEFAULT_CURRENCY
-from budget_manager.services import add_transaction, filter_by_month, summarize
+from budget_manager.services import (
+    add_transaction,
+    filter_by_month,
+    import_transactions,
+    summarize,
+)
 from budget_manager.storage import (
     StorageError,
     backup,
+    export_csv,
     load_transactions,
+    read_import_file,
     save_transactions,
 )
+
 
 # Absolute paths computed from this file, so the program works from any folder
 # (cli.py -> budget_manager -> src -> project root).
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_DATA = PROJECT_ROOT / "data" / "transactions.json"
+DEMO_DIR = PROJECT_ROOT / "data" / "demo"
+PROD_DIR = PROJECT_ROOT / "data" / "prod"
+DATA_FILE = "transactions.json"
+DEMO_SEED = DEMO_DIR / "sample_transactions.csv"
 DEFAULT_BACKUPS = PROJECT_ROOT / "backups"
 
 # Commands that save the file. They refuse to run if the file has invalid
 # records, because saving would silently drop them.
-WRITE_COMMANDS = {"add", "interactive"}
+WRITE_COMMANDS = {"add", "import", "interactive"}
+
+# Commands that must not create the data file on a first run: import creates
+# it with its own data, and backup must not copy an empty file.
+NO_FIRST_RUN = {"import", "backup"}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -37,8 +52,12 @@ def build_parser() -> argparse.ArgumentParser:
         description="Record income and expenses, summarize them, and back up the data.",
     )
     parser.add_argument(
-        "--data", type=Path, default=DEFAULT_DATA,
-        help="path to the transactions JSON file (default: data/transactions.json)",
+        "--demo", action="store_true",
+        help="use the sample data in data/demo/ instead of your real data",
+    )
+    parser.add_argument(
+        "--data", type=Path, default=None,
+        help="path to a transactions JSON file (default: data/prod/transactions.json)",
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
@@ -64,6 +83,14 @@ def build_parser() -> argparse.ArgumentParser:
     backup_cmd.add_argument("--backup-dir", type=Path, default=DEFAULT_BACKUPS)
 
     commands.add_parser("interactive", help="enter several transactions in a session")
+
+    commands.add_parser("analyze", help="rebuild the analysis CSV and analyze it with pandas")
+
+    import_cmd = commands.add_parser("import", help="add transactions from a CSV or JSON file")
+    import_cmd.add_argument(
+        "file", type=Path,
+        help="CSV or JSON file with the fields id, date, kind, category, amount, currency",
+    )
 
     return parser
 
@@ -99,21 +126,86 @@ def cmd_list(args, transactions) -> int:
     return 0
 
 
+LABEL_WIDTH = 18
+COLUMN_WIDTH = 12
+
+
+def print_row(label, values, signed=False) -> None:
+    """Print a label followed by one right-aligned amount per currency."""
+    sign = "+" if signed else ""
+    cells = "".join(f"{value:>{sign}{COLUMN_WIDTH}.2f}" for value in values)
+    print(f"  {label:<{LABEL_WIDTH}}{cells}")
+
+
 def cmd_summary(args, transactions) -> int:
     if args.month:
         transactions = filter_by_month(transactions, args.month)
-    result = summarize(transactions)
     title = f"Summary for {args.month}" if args.month else "Summary (all transactions)"
     print(title)
-    print(f"  Income:   {result['income']:>10.2f}")
-    print(f"  Expenses: {result['expenses']:>10.2f}")
-    print(f"  Balance:  {result['balance']:>+10.2f}")
-    if result["expenses_by_category"]:
+
+    summaries = summarize(transactions)
+    if not summaries:
+        print("  No transactions.")
+        return 0
+
+    currencies = list(summaries)  # already sorted: EUR, USD
+    header = "".join(f"{currency:>{COLUMN_WIDTH}}" for currency in currencies)
+    print(f"  {'':<{LABEL_WIDTH}}{header}")
+
+    print_row("Income", [summaries[c]["income"] for c in currencies])
+    print_row("Expenses", [summaries[c]["expenses"] for c in currencies])
+    print_row("Balance", [summaries[c]["balance"] for c in currencies], signed=True)
+
+    # Every category that has expenses in at least one currency.
+    categories = sorted(
+        {category for s in summaries.values() for category in s["expenses_by_category"]}
+    )
+    if categories:
         print("  Expenses by category:")
-        for category, total in result["expenses_by_category"].items():
-            print(f"    {category:<13} {total:>10.2f}")
+        for category in categories:
+            print_row(
+                f"  {category}",
+                [summaries[c]["expenses_by_category"].get(category, 0) for c in currencies],
+            )
     return 0
 
+
+def cmd_import(args, transactions) -> int:
+    imported, errors = read_import_file(args.file)
+    if errors:
+        for message in errors:
+            print_error(message)
+        print_error(f"{args.file} has {len(errors)} invalid record(s); nothing was imported.")
+        return 1
+    if not imported:
+        print(f"{args.file} has no transactions; nothing was imported.")
+        return 0
+
+    updated = import_transactions(transactions, imported)
+    save_transactions(args.data, updated)
+    print(f"Imported {len(imported)} transaction(s) into {args.data} ({len(updated)} in total).")
+    return 0
+
+def cmd_analyze(args, transactions) -> int:
+    # Imported here, not at the top: pandas takes a moment to load, and only
+    # this command needs it, so add, list and summary stay fast.
+    from budget_manager.analysis import expenses_by_category, load_csv, monthly_totals
+
+    csv_path = args.data.with_suffix(".csv")
+    export_csv(csv_path, transactions)
+    print_notice(f"Analysis file updated: {csv_path}")
+
+    if not transactions:
+        print("No transactions to analyze.")
+        return 0
+
+    df = load_csv(csv_path)
+    print("Monthly totals")
+    print(monthly_totals(df).to_string(float_format="{:.2f}".format))
+    print()
+    print("Expenses by category")
+    print(expenses_by_category(df).to_string(float_format="{:.2f}".format))
+    return 0
 
 def cmd_backup(args) -> int:
     destination = backup(
@@ -166,11 +258,69 @@ def run_interactive(args, transactions) -> int:
     return 0
 
 
+def print_notice(message: str) -> None:
+    """Notices go to stderr, like errors, so the command's output stays clean."""
+    print(message, file=sys.stderr)
+
+
+def ask_initial_import() -> list:
+    """Interactive first run: offer to import a file. Return the starting transactions."""
+    while True:
+        answer = ask("No data yet. Import a CSV or JSON file? Path, or Enter to start empty: ")
+        if not answer:
+            return []
+        try:
+            imported, errors = read_import_file(Path(answer).expanduser())
+        except StorageError as error:
+            print_error(f"{error}. Try again.")
+            continue
+        if errors:
+            for message in errors:
+                print_error(message)
+            print_error(f"{len(errors)} invalid record(s); nothing was imported. Try again.")
+            continue
+        print(f"Imported {len(imported)} transaction(s).")
+        return import_transactions([], imported)
+
+
+def prepare_first_run(args) -> None:
+    """Create the data file the first time a mode is used.
+
+    demo: filled from data/demo/sample_transactions.csv.
+    prod: interactive mode offers an import; other commands create an empty
+    file and print a hint once (they must never wait for an answer).
+    """
+    if args.demo:
+        imported, errors = read_import_file(DEMO_SEED)
+        if errors:
+            raise StorageError(f"{DEMO_SEED} has invalid records: {errors[0]}")
+        save_transactions(args.data, import_transactions([], imported))
+        print_notice(f"Demo data created from {DEMO_SEED.name} ({len(imported)} transactions).")
+    elif args.command == "interactive":
+        save_transactions(args.data, ask_initial_import())
+    else:
+        save_transactions(args.data, [])
+        print_notice(
+            f"No data yet: created an empty {args.data}.\n"
+            "To bring in existing transactions, run: budget import FILE.csv (or FILE.json)"
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     """Entry point. argv=None reads the real command line; tests pass a list."""
     args = build_parser().parse_args(argv)
 
+    # --data wins if given; otherwise the mode decides the folder.
+    default_file = args.data is None
+    if default_file:
+        folder = DEMO_DIR if args.demo else PROD_DIR
+        args.data = folder / DATA_FILE
+
     try:
+        # First run of a mode: only for the default files, never for --data.
+        if default_file and not args.data.exists() and args.command not in NO_FIRST_RUN:
+            prepare_first_run(args)
+
         # backup copies the file as it is, without loading it.
         if args.command == "backup":
             return cmd_backup(args)
@@ -191,6 +341,10 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_list(args, transactions)
         elif args.command == "summary":
             return cmd_summary(args, transactions)
+        elif args.command == "analyze":
+            return cmd_analyze(args, transactions)
+        elif args.command == "import":
+            return cmd_import(args, transactions)
         elif args.command == "interactive":
             return run_interactive(args, transactions)
 

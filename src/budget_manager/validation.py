@@ -5,6 +5,7 @@ returns the clean value, or raises ValueError with a message the user
 can act on. Nothing here fixes ambiguous data silently.
 """
 
+import math
 from datetime import date
 
 from budget_manager.models import CATEGORIES, CURRENCIES, FIELDS, KINDS, Transaction
@@ -37,7 +38,10 @@ def validate_amount(value) -> float:
     else:
         raise ValueError(f"amount must be a number, got {value!r}")
 
-    # 3. Rule: the amount itself is always positive; kind gives the sign.
+    # 3. Rules: a real, finite number ("inf" and "nan" are floats too),
+    # always positive; kind gives the sign.
+    if not math.isfinite(amount):
+        raise ValueError(f"amount must be a finite number, got {value!r}")
     if amount <= 0:
         raise ValueError(f"amount must be > 0, got {amount}")
 
@@ -215,3 +219,4 @@ def parse_record(record, index: int) -> Transaction:
         )
     except ValueError as error:
         raise ValueError(f"{prefix}: {error}") from None
+

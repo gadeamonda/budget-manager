@@ -1,18 +1,15 @@
 # Budget Manager
 
 A command-line personal budget manager. Record income and expenses by category,
-store them in a local JSON file, and get summary reports: total expenses,
-remaining balance, and a breakdown by category.
+store them in a local JSON file, get summary reports (total expenses, remaining
+balance and a breakdown by category), import existing data from CSV or JSON,
+and analyze it month by month with pandas.
 
 Every input is validated before it is saved: amounts must be positive, categories
 and currencies must come from an allowed list, and dates must be real ISO dates.
 Invalid records are reported with a clear message instead of being silently
 accepted or "fixed". A corrupted data file stops the program without touching
 your data.
-
-This is the core of a larger project built across the course (Practice 1 of 3):
-later practices add a web/API interface and data analysis on top of this same
-validated core.
 
 ## Installation
 
@@ -62,6 +59,8 @@ uv run budget summary --month 2026-11
 uv run budget backup
 uv run budget backup backup.json
 uv run budget --help
+uv run budget import data/demo/sample_transactions.csv
+uv run budget analyze
 ```
 
 Both modes share the same validation, logic and storage, so a transaction
@@ -76,9 +75,30 @@ entered either way follows exactly the same rules.
 | `summary` | Income, expenses, balance and expenses by category | `--month YYYY-MM` |
 | `backup [FILE]` | Copies the data file to FILE, or to `backups/` with a timestamp | `--keep N` (default 7, timestamped backups only), `--backup-dir` |
 | `interactive` | Enters several transactions in one session | |
+| `import FILE` | Adds the transactions of a CSV or JSON file (all or nothing) | |
+| `analyze` | Rebuilds the analysis CSV and shows monthly totals and expenses by category (pandas) | |
 
-All commands accept `--data PATH` before the command name to use another data
-file, for example to try the program without touching your real data:
+### Demo and real data
+
+The program keeps two separate data folders, so sample data never mixes with
+your own:
+
+| Mode | Data file | First run |
+| --- | --- | --- |
+| Real (default) | `data/prod/transactions.json` | Created empty, with a hint about `import`. `interactive` asks whether to import a file first. |
+| Demo (`--demo`) | `data/demo/transactions.json` | Filled from `data/demo/sample_transactions.csv` (27 transactions, EUR and USD) |
+
+```bash
+uv run budget --demo summary     # try the program with sample data
+uv run budget --demo analyze
+rm data/demo/transactions.json   # reset the demo: it is rebuilt on the next run
+```
+
+To start using it for real, just drop `--demo`. Nothing needs to be moved or
+deleted.
+
+`--data PATH` (before the command name) uses any other file instead; the
+first-run steps above are skipped for it:
 
 ```bash
 uv run budget --data /tmp/test.json add 10 --category food
@@ -89,7 +109,7 @@ uv run budget --data /tmp/test.json add 10 --category food
 | Code | Meaning | Example |
 | --- | --- | --- |
 | 0 | Success | Transaction saved, list shown |
-| 1 | Data file or backup problem | Corrupt JSON, invalid records when adding, nothing to back up |
+| 1 | Data file or backup problem | Corrupt JSON, invalid records when adding or importing, nothing to back up |
 | 2 | Invalid input | Negative amount, unknown category, impossible date |
 
 Errors and warnings are printed to stderr, so normal output can be redirected
@@ -102,7 +122,7 @@ cleanly.
 | `amount` | Number greater than 0. The sign comes from `kind`. | Text such as `"18.5"` becomes `18.5` |
 | `kind` | `expense` or `income` | Lowercase, spaces removed |
 | `category` | `salary`, `food`, `transport`, `housing`, `entertainment`, `health`, `other` | Lowercase, spaces removed |
-| `currency` | `EUR` only | Uppercase, spaces removed |
+| `currency` | `EUR` and `USD` | Uppercase, spaces removed |
 | `date` | A real date in exactly `YYYY-MM-DD` format | Spaces removed |
 | `id` | `T` followed by digits, generated automatically | Not changed |
 
@@ -111,10 +131,10 @@ negative amount or `2026-13-01` is rejected with a message explaining why.
 
 ## Data format
 
-Transactions are stored as a JSON list in `data/transactions.json`. The file
-is created on the first `add` and is not tracked by Git (it holds personal
-data). The course template uses CSV; this project uses JSON (see `DESIGN.md`
-for why).
+Transactions are stored as a JSON list in `data/prod/transactions.json` (or
+`data/demo/transactions.json` with `--demo`). Data files are not tracked by
+Git because they hold personal data. JSON is the only source; CSV is used for
+input (`import`) and for analysis (`analyze`). See `DESIGN.md` for why.
 
 ```json
 [
@@ -129,11 +149,11 @@ for why).
 ]
 ```
 
-`data/sample_transactions.json` contains valid and invalid examples. Loading it
-shows how invalid records are handled:
+`tests/fixtures/invalid_transactions.json` contains valid and invalid examples.
+Loading it shows how invalid records are handled:
 
 ```bash
-uv run budget --data data/sample_transactions.json list
+uv run budget --data tests/fixtures/invalid_transactions.json list
 ```
 
 Three transactions are listed, and three warnings explain which records were
@@ -148,15 +168,52 @@ skipped and why.
 - **Invalid JSON** (for example a trailing comma) stops every command with
   exit 1 and the line and column of the problem. The file is never modified.
 
+
+## Importing and analyzing
+
+**Import.** `budget import FILE` reads a `.csv` or `.json` file with the fields
+`id, date, kind, category, amount, currency` and adds its transactions:
+
+- Every row goes through the same validation as the data file.
+- **All or nothing:** if any row is invalid, nothing is imported and every
+  error is listed (exit 1).
+- The file's ids are replaced by the next free ids, so they never clash with
+  the ones already in use.
+
+**Analyze.** `budget analyze` exports the transactions to `transactions.csv`,
+next to the JSON file, and reads it with pandas. The CSV is rebuilt on every
+run, so it always matches the JSON; do not edit it by hand.
+
+```text
+Monthly totals
+                  income  expense  balance
+currency month
+EUR      2026-09 2620.00  1076.55  1543.45
+         2026-10 2500.00  1087.50  1412.50
+         2026-11 2500.00  1084.90  1415.10
+USD      2026-10  300.00   184.00   116.00
+
+Expenses by category
+                  EUR    USD
+category
+housing       2550.00   0.00
+food           317.45  64.00
+transport      135.00 120.00
+...
+```
+
+
 ## Running the tests
 
 ```bash
 uv run pytest -v
 ```
 
-Tests use temporary folders and never touch `data/transactions.json`. They
+Tests use temporary folders and never touch `data/prod/` or `data/demo/`. They
 cover validation rules, budget logic, safe saving (including a simulated disk
-failure in the middle of a write) and backups.
+failure in the middle of a write), backups, CSV and JSON import, the first run
+of each mode, and the pandas analysis. The invalid files used by the tests are
+in `tests/fixtures/`.
 
 ## Known limitations
 
@@ -169,10 +226,10 @@ failure in the middle of a write) and backups.
 - **Future dates are accepted**, so planned transactions can be recorded.
 - **No edit or delete command.** Corrections are made by editing the JSON file;
   invalid edits are caught on the next load.
-- **One currency (EUR)** and no exchange rates.
-- **No locking.** Two programs writing the file at the same moment could lose
-  one of the changes. Safe writes prevent half-written files, not concurrent
-  updates.
+- **Two currencies (EUR, USD)**, shown in separate columns; no exchange rates.
+- **Importing the same file twice duplicates its transactions.** Ids are
+  renumbered on import, so the program cannot tell a repeated import from new
+  transactions.
 
 ## Project structure
 
@@ -182,12 +239,17 @@ budget-manager/
 │   ├── models.py       # Transaction schema and allowed values
 │   ├── validation.py   # Input rules and error messages
 │   ├── services.py     # Budget logic (pure functions)
-│   ├── storage.py      # JSON load/save and backups
-│   ├── cli.py          # Commands, interactive mode, exit codes
+│   ├── storage.py      # JSON load/save, CSV/JSON import, CSV export, backups
+│   ├── analysis.py     # pandas tables over the exported CSV
+│   ├── cli.py          # Commands, interactive mode, first run, exit codes
 │   └── __main__.py     # Allows `python -m budget_manager`
-├── tests/              # pytest tests for validation, services and storage
+├── tests/
+│   ├── fixtures/       # Invalid CSV and JSON files used by the tests
+│   └── test_*.py
 ├── data/
-│   └── sample_transactions.json
+│   ├── demo/
+│   │   └── sample_transactions.csv   # Seed for --demo (tracked by Git)
+│   └── prod/                         # Your real data (created on first run, not tracked)
 ├── DESIGN.md           # Design decisions and trade-offs
 ├── AI_DISCLOSURE.md    # How AI assistance was used
 └── pyproject.toml
