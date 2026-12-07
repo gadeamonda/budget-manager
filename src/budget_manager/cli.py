@@ -11,13 +11,20 @@ import sys
 from pathlib import Path
 
 from budget_manager.models import DEFAULT_CURRENCY
-from budget_manager.services import add_transaction, filter_by_month, summarize
+from budget_manager.services import (
+    add_transaction,
+    filter_by_month,
+    import_transactions,
+    summarize,
+)
 from budget_manager.storage import (
     StorageError,
     backup,
     load_transactions,
+    read_import_file,
     save_transactions,
 )
+
 
 # Absolute paths computed from this file, so the program works from any folder
 # (cli.py -> budget_manager -> src -> project root).
@@ -29,7 +36,7 @@ DEFAULT_BACKUPS = PROJECT_ROOT / "backups"
 
 # Commands that save the file. They refuse to run if the file has invalid
 # records, because saving would silently drop them.
-WRITE_COMMANDS = {"add", "interactive"}
+WRITE_COMMANDS = {"add", "import", "interactive"}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -70,6 +77,12 @@ def build_parser() -> argparse.ArgumentParser:
     backup_cmd.add_argument("--backup-dir", type=Path, default=DEFAULT_BACKUPS)
 
     commands.add_parser("interactive", help="enter several transactions in a session")
+
+    import_cmd = commands.add_parser("import", help="add transactions from a CSV or JSON file")
+    import_cmd.add_argument(
+        "file", type=Path,
+        help="CSV or JSON file with the fields id, date, kind, category, amount, currency",
+    )
 
     return parser
 
@@ -146,6 +159,23 @@ def cmd_summary(args, transactions) -> int:
                 f"  {category}",
                 [summaries[c]["expenses_by_category"].get(category, 0) for c in currencies],
             )
+    return 0
+
+
+def cmd_import(args, transactions) -> int:
+    imported, errors = read_import_file(args.file)
+    if errors:
+        for message in errors:
+            print_error(message)
+        print_error(f"{args.file} has {len(errors)} invalid record(s); nothing was imported.")
+        return 1
+    if not imported:
+        print(f"{args.file} has no transactions; nothing was imported.")
+        return 0
+
+    updated = import_transactions(transactions, imported)
+    save_transactions(args.data, updated)
+    print(f"Imported {len(imported)} transaction(s) into {args.data} ({len(updated)} in total).")
     return 0
 
 
@@ -230,6 +260,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_list(args, transactions)
         elif args.command == "summary":
             return cmd_summary(args, transactions)
+        elif args.command == "import":
+            return cmd_import(args, transactions)
         elif args.command == "interactive":
             return run_interactive(args, transactions)
 

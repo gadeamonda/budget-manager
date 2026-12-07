@@ -11,6 +11,7 @@ from budget_manager.services import (
     filter_by_month,
     next_id,
     summarize,
+    import_transactions
 )
 
 
@@ -124,3 +125,19 @@ def test_summarize_keeps_currencies_apart():
     assert result["EUR"]["balance"] == 2480.0
     assert result["USD"]["balance"] == -64.0
     assert result["USD"]["expenses_by_category"] == {"food": 64.0}
+
+# ---------- import_transactions ----------
+
+def test_import_renumbers_after_existing_ids():
+    existing = [make("T001", "2026-09-01", "income", "salary", 2500.0),
+                make("T007", "2026-09-02", "expense", "food", 10.0)]
+    imported = [make("T001", "2026-10-01", "expense", "food", 5.0),
+                make("T002", "2026-10-02", "expense", "transport", 3.0)]
+    result = import_transactions(existing, imported)
+    assert [t.id for t in result] == ["T001", "T007", "T008", "T009"]
+    assert len(existing) == 2  # the original list is not modified
+
+
+def test_import_into_empty_list_starts_at_t001():
+    imported = [make("T050", "2026-10-01", "expense", "food", 5.0)]
+    assert [t.id for t in import_transactions([], imported)] == ["T001"]

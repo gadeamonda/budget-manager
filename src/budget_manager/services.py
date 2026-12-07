@@ -51,6 +51,21 @@ def add_transaction(
     )
     return transactions + [new]
 
+def import_transactions(
+    existing: list[Transaction], imported: list[Transaction]
+) -> list[Transaction]:
+    """Return a NEW list: existing + imported, with imported ids renumbered.
+
+    The ids in an imported file belong to that file, so each imported
+    transaction gets the next free id instead. The original lists are not modified.
+    """
+    result = list(existing)
+    for t in imported:
+        result.append(
+            Transaction(next_id(result), t.date, t.kind, t.category, t.amount, t.currency)
+        )
+    return result
+
 
 def filter_by_month(transactions: list[Transaction], month: str) -> list[Transaction]:
     """Return only the transactions of month "YYYY-MM"."""

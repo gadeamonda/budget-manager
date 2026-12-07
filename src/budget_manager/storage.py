@@ -4,6 +4,7 @@ This module knows about files and JSON. It does not contain budget rules:
 every record it loads goes through validation.parse_record.
 """
 
+import csv
 import json
 import os
 import shutil
@@ -78,6 +79,40 @@ def load_transactions(path: Path) -> tuple[list[Transaction], list[str]]:
     if not path.exists():
         return [], []
     return parse_records(_read_json_list(path))
+
+
+def _read_csv_rows(path: Path) -> list[dict]:
+    """Return the CSV rows as dicts keyed by the header line, or raise StorageError.
+
+    utf-8-sig also reads files saved by Excel, which start with a hidden mark (BOM).
+    Values beyond the header go under "extra values", so parse_record reports them.
+    """
+    try:
+        with open(path, newline="", encoding="utf-8-sig") as stream:
+            return list(csv.DictReader(stream, restkey="extra values"))
+    except (OSError, UnicodeDecodeError, csv.Error) as error:
+        raise StorageError(f"cannot read {path}: {error}") from None
+
+
+def read_import_file(path: Path) -> tuple[list[Transaction], list[str]]:
+    """Read a CSV or JSON file to import. Return (valid transactions, error messages).
+
+    The extension decides the format. Both give a list of dicts that goes
+    through the same validation as the data file.
+    """
+    path = Path(path)
+    if not path.exists():
+        raise StorageError(f"{path} does not exist")
+
+    suffix = path.suffix.lower()
+    if suffix == ".csv":
+        records = _read_csv_rows(path)
+    elif suffix == ".json":
+        records = _read_json_list(path)
+    else:
+        raise StorageError(f"{path} must be a .csv or .json file")
+
+    return parse_records(records)
 
 
 def save_transactions(path: Path, transactions: list[Transaction]) -> None:
