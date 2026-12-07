@@ -1,14 +1,19 @@
 """Tests for analysis.py: a few transactions become a DataFrame, exactly as
 analyze does, and the tests check the pandas tables."""
 
+import pandas as pd
+import pytest
+
 from budget_manager.analysis import (
     category_ranking,
+    export_reports,
     filter_frame,
     monthly_summary,
     overview,
     transactions_to_frame,
 )
 from budget_manager.models import Transaction
+from budget_manager.sources import validate_source
 
 TRANSACTIONS = [
     Transaction("T001", "2026-09-01", "income", "salary", 2500.0, "EUR"),
@@ -99,3 +104,58 @@ def test_frame_of_no_transactions_is_empty():
     df = transactions_to_frame([])
     assert len(df) == 0
     assert "month" in df.columns
+
+
+
+
+# ---------- export and read back ----------
+
+def test_export_writes_every_report_with_named_columns(tmp_path):
+    df = transactions_to_frame(TRANSACTIONS)
+    paths = export_reports(df, tmp_path / "reports", analyzed_file=tmp_path / "data.json")
+
+    assert [path.name for path in paths] == [
+        "overview.csv", "monthly_summary.csv", "category_ranking.csv", "transactions.csv",
+    ]
+    monthly = pd.read_csv(tmp_path / "reports" / "monthly_summary.csv")
+    assert list(monthly.columns) == ["currency", "month", "income", "expenses", "balance"]
+    ranking = pd.read_csv(tmp_path / "reports" / "category_ranking.csv")
+    assert list(ranking.columns) == ["currency", "category", "rank", "expenses", "share_pct"]
+
+
+def test_exported_reports_read_back_with_the_same_values(tmp_path):
+    df = transactions_to_frame(TRANSACTIONS)
+    export_reports(df, tmp_path, analyzed_file=tmp_path / "data.json")
+
+    monthly = pd.read_csv(tmp_path / "monthly_summary.csv", dtype={"month": str})
+    assert monthly.to_dict("records") == [
+        {"currency": "EUR", "month": "2026-09", "income": 2500.0, "expenses": 25.0, "balance": 2475.0},
+        {"currency": "EUR", "month": "2026-10", "income": 0.0, "expenses": 700.0, "balance": -700.0},
+        {"currency": "USD", "month": "2026-10", "income": 0.0, "expenses": 64.0, "balance": -64.0},
+    ]
+    ranking = pd.read_csv(tmp_path / "category_ranking.csv")
+    assert ranking.to_dict("records") == [
+        {"currency": "EUR", "category": "housing", "rank": 1, "expenses": 700.0, "share_pct": 96.55},
+        {"currency": "EUR", "category": "food", "rank": 2, "expenses": 25.0, "share_pct": 3.45},
+        {"currency": "USD", "category": "food", "rank": 1, "expenses": 64.0, "share_pct": 100.0},
+    ]
+
+
+def test_exported_transactions_are_a_valid_source_again(tmp_path):
+    df = filter_frame(transactions_to_frame(TRANSACTIONS), category="food")
+    export_reports(df, tmp_path, analyzed_file=tmp_path / "data.json")
+    transactions, errors = validate_source(tmp_path / "transactions.csv")
+    assert errors == []
+    assert transactions == [TRANSACTIONS[1], TRANSACTIONS[2], TRANSACTIONS[4]]
+
+
+def test_export_never_overwrites_the_analyzed_file(tmp_path):
+    analyzed = tmp_path / "transactions.csv"
+    analyzed.write_text("the original data", encoding="utf-8")
+    df = transactions_to_frame(TRANSACTIONS)
+
+    with pytest.raises(ValueError, match="would overwrite"):
+        export_reports(df, tmp_path, analyzed_file=analyzed)
+
+    assert analyzed.read_text(encoding="utf-8") == "the original data"
+    assert not (tmp_path / "overview.csv").exists()  # nothing was written

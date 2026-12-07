@@ -6,6 +6,7 @@ place where they become a DataFrame, so every report works the same on
 both. Nothing here prints: functions return DataFrames and cli.py shows them.
 """
 
+from pathlib import Path
 import pandas as pd
 
 from budget_manager.models import FIELDS, Transaction
@@ -83,3 +84,45 @@ def category_ranking(df: pd.DataFrame) -> pd.DataFrame:
     table.insert(0, "rank", per_currency.cumcount() + 1)
     table["share_pct"] = table["expenses"] / per_currency.transform("sum") * 100
     return table.round(2)
+
+
+def selected_transactions(df: pd.DataFrame) -> pd.DataFrame:
+    """The transactions behind the reports, in the six-field format of a source file.
+
+    Indexed by id, with the date back as YYYY-MM-DD text: exported as CSV,
+    it can be checked again with validate, imported or analyzed with --file.
+    """
+    table = df[list(FIELDS)].copy()
+    table["date"] = table["date"].dt.strftime("%Y-%m-%d")
+    return table.set_index("id")
+
+
+def export_reports(df: pd.DataFrame, folder: Path, analyzed_file: Path) -> list[Path]:
+    """Write every report as a CSV file in folder and return the paths.
+
+    The index levels (currency, month, category, id) become the first
+    columns, so every file has a name for each column. analyzed_file is the
+    file the data came from: it is never overwritten (ValueError instead).
+    Existing reports with the same names are replaced.
+    """
+    reports = {
+        "overview.csv": overview(df),
+        "monthly_summary.csv": monthly_summary(df),
+        "category_ranking.csv": category_ranking(df),
+        "transactions.csv": selected_transactions(df),
+    }
+    folder = Path(folder)
+    paths = [folder / name for name in reports]
+
+    # Check every path before writing anything.
+    for path in paths:
+        if path.resolve() == Path(analyzed_file).resolve():
+            raise ValueError(
+                f"exporting to {folder} would overwrite {analyzed_file}, the file "
+                "being analyzed; choose another folder"
+            )
+
+    folder.mkdir(parents=True, exist_ok=True)
+    for path, table in zip(paths, reports.values()):
+        table.to_csv(path, float_format="%.2f")
+    return paths
