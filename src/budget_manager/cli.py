@@ -32,11 +32,16 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEMO_DIR = PROJECT_ROOT / "data" / "demo"
 PROD_DIR = PROJECT_ROOT / "data" / "prod"
 DATA_FILE = "transactions.json"
+DEMO_SEED = DEMO_DIR / "sample_transactions.csv"
 DEFAULT_BACKUPS = PROJECT_ROOT / "backups"
 
 # Commands that save the file. They refuse to run if the file has invalid
 # records, because saving would silently drop them.
 WRITE_COMMANDS = {"add", "import", "interactive"}
+
+# Commands that must not create the data file on a first run: import creates
+# it with its own data, and backup must not copy an empty file.
+NO_FIRST_RUN = {"import", "backup"}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -230,16 +235,69 @@ def run_interactive(args, transactions) -> int:
     return 0
 
 
+def print_notice(message: str) -> None:
+    """Notices go to stderr, like errors, so the command's output stays clean."""
+    print(message, file=sys.stderr)
+
+
+def ask_initial_import() -> list:
+    """Interactive first run: offer to import a file. Return the starting transactions."""
+    while True:
+        answer = ask("No data yet. Import a CSV or JSON file? Path, or Enter to start empty: ")
+        if not answer:
+            return []
+        try:
+            imported, errors = read_import_file(Path(answer).expanduser())
+        except StorageError as error:
+            print_error(f"{error}. Try again.")
+            continue
+        if errors:
+            for message in errors:
+                print_error(message)
+            print_error(f"{len(errors)} invalid record(s); nothing was imported. Try again.")
+            continue
+        print(f"Imported {len(imported)} transaction(s).")
+        return import_transactions([], imported)
+
+
+def prepare_first_run(args) -> None:
+    """Create the data file the first time a mode is used.
+
+    demo: filled from data/demo/sample_transactions.csv.
+    prod: interactive mode offers an import; other commands create an empty
+    file and print a hint once (they must never wait for an answer).
+    """
+    if args.demo:
+        imported, errors = read_import_file(DEMO_SEED)
+        if errors:
+            raise StorageError(f"{DEMO_SEED} has invalid records: {errors[0]}")
+        save_transactions(args.data, import_transactions([], imported))
+        print_notice(f"Demo data created from {DEMO_SEED.name} ({len(imported)} transactions).")
+    elif args.command == "interactive":
+        save_transactions(args.data, ask_initial_import())
+    else:
+        save_transactions(args.data, [])
+        print_notice(
+            f"No data yet: created an empty {args.data}.\n"
+            "To bring in existing transactions, run: budget import FILE.csv (or FILE.json)"
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     """Entry point. argv=None reads the real command line; tests pass a list."""
     args = build_parser().parse_args(argv)
 
     # --data wins if given; otherwise the mode decides the folder.
-    if args.data is None:
+    default_file = args.data is None
+    if default_file:
         folder = DEMO_DIR if args.demo else PROD_DIR
         args.data = folder / DATA_FILE
 
     try:
+        # First run of a mode: only for the default files, never for --data.
+        if default_file and not args.data.exists() and args.command not in NO_FIRST_RUN:
+            prepare_first_run(args)
+
         # backup copies the file as it is, without loading it.
         if args.command == "backup":
             return cmd_backup(args)
