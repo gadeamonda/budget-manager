@@ -22,10 +22,9 @@ from budget_manager.storage import (
     backup,
     export_csv,
     load_transactions,
-    read_import_file,
     save_transactions,
 )
-
+from budget_manager.sources import validate_source
 
 # Absolute paths computed from this file, so the program works from any folder
 # (cli.py -> budget_manager -> src -> project root).
@@ -92,6 +91,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="CSV or JSON file with the fields id, date, kind, category, amount, currency",
     )
 
+    validate_cmd = commands.add_parser("validate", help="check a CSV or JSON file without importing it"
+    )
+
+    validate_cmd.add_argument("file", type=Path, help="CSV or JSON file to check")
     return parser
 
 
@@ -171,7 +174,7 @@ def cmd_summary(args, transactions) -> int:
 
 
 def cmd_import(args, transactions) -> int:
-    imported, errors = read_import_file(args.file)
+    imported, errors = validate_source(args.file)
     if errors:
         for message in errors:
             print_error(message)
@@ -206,6 +209,20 @@ def cmd_analyze(args, transactions) -> int:
     print("Expenses by category")
     print(expenses_by_category(df).to_string(float_format="{:.2f}".format))
     return 0
+
+
+def cmd_validate(args) -> int:
+    """Report on a CSV or JSON file. Reads it only: nothing is written."""
+    transactions, errors = validate_source(args.file)
+    total = len(transactions) + len(errors)
+    print(f"{args.file}: {total} record(s), {len(transactions)} valid, {len(errors)} invalid.")
+    for message in errors:
+        print(f"  {message}")
+    if errors:
+        print("import accepts only files with no invalid records.")
+        return 1
+    return 0
+
 
 def cmd_backup(args) -> int:
     destination = backup(
@@ -270,7 +287,7 @@ def ask_initial_import() -> list:
         if not answer:
             return []
         try:
-            imported, errors = read_import_file(Path(answer).expanduser())
+            imported, errors = validate_source(Path(answer).expanduser())
         except StorageError as error:
             print_error(f"{error}. Try again.")
             continue
@@ -291,7 +308,7 @@ def prepare_first_run(args) -> None:
     file and print a hint once (they must never wait for an answer).
     """
     if args.demo:
-        imported, errors = read_import_file(DEMO_SEED)
+        imported, errors = validate_source(DEMO_SEED)
         if errors:
             raise StorageError(f"{DEMO_SEED} has invalid records: {errors[0]}")
         save_transactions(args.data, import_transactions([], imported))
@@ -317,6 +334,10 @@ def main(argv: list[str] | None = None) -> int:
         args.data = folder / DATA_FILE
 
     try:
+        # validate only reads the given file: no data file, no first run.
+        if args.command == "validate":
+            return cmd_validate(args)
+
         # First run of a mode: only for the default files, never for --data.
         if default_file and not args.data.exists() and args.command not in NO_FIRST_RUN:
             prepare_first_run(args)
