@@ -22,7 +22,9 @@ from budget_manager.storage import (
 # Absolute paths computed from this file, so the program works from any folder
 # (cli.py -> budget_manager -> src -> project root).
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_DATA = PROJECT_ROOT / "data" / "transactions.json"
+DEMO_DIR = PROJECT_ROOT / "data" / "demo"
+PROD_DIR = PROJECT_ROOT / "data" / "prod"
+DATA_FILE = "transactions.json"
 DEFAULT_BACKUPS = PROJECT_ROOT / "backups"
 
 # Commands that save the file. They refuse to run if the file has invalid
@@ -37,8 +39,12 @@ def build_parser() -> argparse.ArgumentParser:
         description="Record income and expenses, summarize them, and back up the data.",
     )
     parser.add_argument(
-        "--data", type=Path, default=DEFAULT_DATA,
-        help="path to the transactions JSON file (default: data/transactions.json)",
+        "--demo", action="store_true",
+        help="use the sample data in data/demo/ instead of your real data",
+    )
+    parser.add_argument(
+        "--data", type=Path, default=None,
+        help="path to a transactions JSON file (default: data/prod/transactions.json)",
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
@@ -197,6 +203,11 @@ def run_interactive(args, transactions) -> int:
 def main(argv: list[str] | None = None) -> int:
     """Entry point. argv=None reads the real command line; tests pass a list."""
     args = build_parser().parse_args(argv)
+
+    # --data wins if given; otherwise the mode decides the folder.
+    if args.data is None:
+        folder = DEMO_DIR if args.demo else PROD_DIR
+        args.data = folder / DATA_FILE
 
     try:
         # backup copies the file as it is, without loading it.
