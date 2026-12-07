@@ -14,6 +14,26 @@ empty list, because saving after that would erase all the data. Writes go to a
 temporary file that replaces the original in one step, so an interrupted save
 cannot leave a half-written file.
 
+## Practice 2: the two decisions asked for
+
+- **Architectural choice: one gate for files from outside, one adapter to
+  pandas.** Every CSV or JSON file goes through `sources.validate_source`, and
+  every report is built from `analysis.transactions_to_frame`. The data file
+  and an outside file therefore become the same `list[Transaction]` before
+  pandas sees them, so `analyze` and `analyze --file` produce exactly the same
+  reports (a test compares both outputs). The alternative allowed by the
+  practice, exporting the JSON to a CSV and reading that CSV, was the first
+  version and was replaced; see *Data flow*.
+- **Cleaning decision: invalid records are reported and left out, never
+  corrected.** A record with an impossible date, a non-positive or
+  non-numeric amount, an unknown category, kind or currency, or a repeated id
+  is listed with the reason and excluded from the analysis; the file is not
+  modified. Guessing a correction (for example turning `-45` into `45`, or
+  `2026-13-01` into some real date) would put invented numbers into the
+  totals. For a repeated id the first record is kept, because the program
+  cannot know which one is right. See *Cleaning files from outside* for the
+  details.
+
 ## Layers
 
 | Module | Responsibility | Does not |
@@ -23,7 +43,7 @@ cannot leave a half-written file.
 | `services.py` | Pure budget logic: ids, adding, importing, filtering, summaries | Touch files, print or ask for input |
 | `storage.py` | Load and save the JSON data file, back it up | Contain budget rules, read files from outside |
 | `sources.py` | Read CSV (with pandas) and JSON files from outside, check their structure, validate every record | Write anything, fix invalid data |
-| `analysis.py` | Turn validated transactions into a DataFrame and build the pandas tables | Read files, validate, print |
+| `analysis.py` | Turn validated transactions into a DataFrame, filter it, build the reports and export them as CSV | Read files, validate, print |
 | `cli.py` | Arguments, prompts, first run, output and exit codes | Calculate anything |
 
 Both interfaces (command mode and interactive mode) call the same validation,
@@ -73,14 +93,26 @@ entered. Services are pure functions, which makes them testable without files.
           |
           v
     sources.validate_source ----------> validate: report only, writes nothing
+          |                \
+          |                 \  analyze --file: valid records only
+          | import: only     \
+          | if every record   \
+          | is valid           \
+          v                     v
+    transactions.json -------> analysis.transactions_to_frame
+          ^       |    analyze          |
+          |       |                     v
+          |       |            filter_frame (--month, --category)
+          |       |                     |
+          |       |                     v
+          |       |            overview, monthly_summary, category_ranking
+          |       |                     |
+          |       |                     +--> screen
+          |       |                     +--> --export FOLDER: one CSV per report
+          |       |
+          |       +--> list, summary, backup (read only)
           |
-          | import: only if every record is valid
-          v
-    transactions.json  <-------------- add / interactive
-          |
-          +--> list, summary, backup (read only)
-          |
-          +--> analyze: analysis.transactions_to_frame --> DataFrame --> pandas tables
+    add / interactive
 
 - **JSON is the only storage.** Every command reads and writes
   `transactions.json`. Most data is expected to be entered with `add` or
@@ -138,6 +170,37 @@ entered. Services are pure functions, which makes them testable without files.
   reported as `duplicate id`. Neither is "fixed": the program cannot know which
   one is right. Because import is all or nothing, a file with a duplicate
   cannot be imported until the user resolves it.
+
+## Reports and export
+
+- **Filter first, then build every report.** `filter_frame` runs once, and the
+  overview, monthly summary and ranking are all built from the rows that are
+  left. The screen and the exported files therefore always show the same
+  selection.
+- **Currency is always part of the grouping.** `overview` groups by
+  `currency`, `monthly_summary` by `currency` and `month`, `category_ranking`
+  by `currency` and `category`. There is no code path that adds EUR and USD.
+- **The percentage denominator is the total expenses of the same currency.**
+  It is computed with `groupby(level="currency").transform("sum")`, so each
+  row is divided by its own currency's total, and `analyze` prints those
+  totals above the ranking. Only categories with expenses have a row, so the
+  total is never 0 inside the ranking. A currency with no expenses has no rows,
+  and `analyze` shows `N/A` for it instead of dividing.
+- **Income and expenses are separate columns**, and a group with only one kind
+  still gets both (`reindex` with 0). The balance is income minus expenses of
+  the same group.
+- **Exported files use the DataFrame index as their first columns**
+  (`currency`, `month`, `category`, `id`), so every column has a name without
+  renaming anything.
+- **The exported `transactions.csv` uses the input format.** It can be checked
+  with `validate`, imported, or analyzed again with `--file`; a test exports
+  it and validates it back.
+- **The analyzed file is never overwritten.** All four target paths are
+  compared with the analyzed file (after `resolve()`) before anything is
+  written; a match stops the export with exit 2 and writes nothing. Earlier
+  reports with the same names are replaced, because they can be generated
+  again. The export happens before the tables are printed, so an error is
+  shown before any output.
 
 ## Backup failure policy
 

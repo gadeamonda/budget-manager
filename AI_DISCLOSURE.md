@@ -83,8 +83,12 @@ next step.
 | `export_csv`, `analysis.py`, `analyze` | AI | Chose to rebuild the analysis CSV on every run instead of keeping a second copy (later removed, see below) |
 | `sources.py`, `validate` command, `import` using the same check | AI | Defined the pipeline: the app's data file on one side, CSV or JSON files from outside on the other, one tool to validate a file and one to analyze it. Asked what happens when a JSON file has the wrong structure, as with a CSV with missing columns |
 | `analysis.transactions_to_frame` (replaces `export_csv`) | AI, from my decision | Realised that converting the JSON to CSV again was no longer needed once validation and analysis were separate; typed the change in four commits and checked that the tests passed after each one |
-| Tests (`test_cli.py`, `test_analysis.py`, new tests in the others) | AI | Ran them after every step |
-| `README.md`, `DESIGN.md` | AI, from my decisions | Corrected the data flow: the first draft implied data always comes from an import, but most data is entered from scratch with `add` |
+| Reports in `analysis.py`: `filter_frame`, `overview`, `monthly_summary`, `category_ranking` | AI | Compared the practice requirements with the program and asked for what was missing (count of transactions, ranking per currency, percentage with N/A, filters); typed the code in three commits |
+| `analyze --month`, `--category`, `--file` (`cli.py`) | AI, from my requirement | Required that a file from outside could be analyzed with the same capability as my own data file |
+| `analysis.export_reports`, `analyze --export` | AI, from my requirement | Required that any report could be exported, not only the two the practice asks for; typed the code in two commits |
+| Tests (`test_sources.py`, `test_cli.py`, `test_analysis.py`, new tests in the others) | AI | Ran them after every step; fixed my own mistakes when they failed |
+| `examples/` | AI ran the two `--export` commands shown in the README | Checked the files |
+| `README.md`, `DESIGN.md`, interpretation of the sample data | AI, from my decisions | Corrected the data flow: the first draft implied data always comes from an import, but most data is entered from scratch with `add`. Reviewed the rest |
 | Git (branch, staging, commits, push) | Me, guided by AI | Learned to stage files before committing and to keep one change per commit |
 
 ### Problems found while checking
@@ -97,9 +101,16 @@ next step.
   column as the index so every column shifted and the error messages were
   wrong. The fix turns that warning into an error that rejects the file, and
   two tests cover the extra value in the first row and in a later row.
+- Checking the output of `analyze` in the terminal showed two display
+  problems in the AI's first version of the reports: a column with only zeros
+  was shown as `0` instead of `0.00`, and the header showed the full absolute
+  path of the file. Both were fixed before I typed the code.
 - My own mistakes, found by running the tests or reading the output: a test
   pasted into `validation.py` instead of the test file, parts of the `import`
-  command missing in `cli.py`, and a Markdown list item indented by mistake.
+  command missing in `cli.py`, a Markdown list item indented by mistake, a
+  typo in a test (`"Expenses ranking"` instead of `"Expense ranking"`), and,
+  while adding `analyze --file`, deleting the first-run lines of `main` by
+  accident, which made 8 tests fail until I put them back.
 
 ### Prompts used (summarized, translated from Spanish)
 
@@ -121,3 +132,7 @@ next step.
   file on its own with the same capability as my own database, and I should be
   able to export any report."
 - "What would happen if the structure of the JSON were wrong?"
+- "I still have doubts whether my program meets the practice requirements",
+  which led to a point-by-point comparison with the assignment.
+- "Let's go to the analysis with pandas", "give me the step by step of step 3",
+  "start with examples and the documentation".
