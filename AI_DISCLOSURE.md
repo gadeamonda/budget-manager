@@ -136,3 +136,67 @@ next step.
   which led to a point-by-point comparison with the assignment.
 - "Let's go to the analysis with pandas", "give me the step by step of step 3",
   "start with examples and the documentation".
+
+### Two AI outputs I checked
+
+**1. Infinite amounts were accepted**
+
+- Input: Row T009 with 'inf' in amount from the invalid transactions csv.
+- Expected: Rejected, like it happened with 'abc' or -45.
+- What happened: It was accepted as a valid transaction. It would have broken the aggregation functions.
+- Who wrote it: `validate_amount` was written by the AI in Practice 1.
+- How it was found: T009 did not appear in the errors.
+- Correction: `math.isfinite` in `validate_amount`, with the message `amount must be a finite number, got 'inf'`.
+- How it was verified: with the test `test_amount_rejects_infinity_and_nan`, and by running `budget validate` on the invalid CSV again.
+
+**2. The data flow in the documentation**
+
+- Input: the README and DESIGN draft to recreate the data flow in demo/prod
+- Expected: the data flow, where data is written through 'add' or 'interactive', but 'import' from a file is optional as a way to write data.
+- Actual: the diagram explained that data always come from an import, when it should have explained this step was optional.
+- Correction: I pointed it out and the AI rewrote the section: most data is entered with `add` or `interactive` from an empty file, and `import` is optional. I checked it against the program: a real first run creates an empty file.
+
+### In my own words
+
+**Monthly grouping**
+First, the date string is converted with `pd.to_datetime`, and a new column `month` is derived with `dt.strftime("%Y-%m")`.
+Using `pivot_table`, the rows (the index) are the combination of `currency` and `month`, and `kind` goes in the columns to have `expense` and `income`; `values="amount"` with `aggfunc="sum"` puts the sum of the amounts in each cell.
+A month with only one kind still gets both columns (with 0), and the balance is income minus expenses. The currency is part of the rows so that EUR and USD are never added together.
+
+**Category percentage**
+The code keeps only expenses (kind == "expense"), then groups by currency and category and sums each group.
+Within each currency, categories are sorted from largest to smallest and ranked with cumcount() + 1, and transform("sum") puts the currency's total on every row, so share_pct = category / total × 100.
+Currencies are never mixed: housing is 2,550 / 3,248.95 EUR = 78.49 %, and transport is 120 / 184 USD = 65.22 %. The total covers only the filtered selection.
+It never divides by zero: a currency with no expenses shows EUR 0.00, share N/A instead.
+
+**Invalid-row handling**
+
+- **One validation for every entry point.** `validation.py` is the key to
+handle invalid rows in all the entry points: `add`/`interactive`, an external
+file (Practice 2) and the `transactions.json` itself if it were edited by
+hand. With `add`, the program does not store a row with errors: nothing is
+saved. In interactive mode, the program asks to try the entry again.
+
+- **Validation comes before the analysis.** The program can analyze either an
+external file or the data file. The analysis for both relies on the same
+conversion to a DataFrame, so the validation comes before the analysis: the
+DataFrame only ever contains valid rows. As a rule, the data file is already
+consistent, but if it was corrupted by hand, the invalid records are skipped
+with a warning, and `add`, `interactive` and `import` refuse to save until it
+is fixed. An external file, however, can come with errors, and they are
+treated differently according to their nature:
+
+- **The whole file**, like a missing column: nothing is analyzed, because
+  the problem affects every row.
+- **One row**: the row is left out and reported with its number, id and
+  reason, for example `Record 6 (T005): amount must be > 0, got -45.0`.
+- **A duplicate id**: the first record is kept and the later one is reported
+  as `duplicate id`, because the program cannot know which one is right.
+
+**Each command uses this differently.** With
+`tests/fixtures/invalid_transactions.csv` (3 valid rows, 13 invalid):
+`validate` only reports the 13 errors (exit 1); `import` imports nothing, not
+even the 3 valid rows (all or nothing); `analyze --file` analyzes the 3 valid
+rows and warns about the 13 left out. In every case the program never
+corrects a value and never modifies the original file, because a correction
+(turning `-45` into `45`, for example) would be a guess.
