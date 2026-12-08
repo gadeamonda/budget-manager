@@ -14,6 +14,26 @@ empty list, because saving after that would erase all the data. Writes go to a
 temporary file that replaces the original in one step, so an interrupted save
 cannot leave a half-written file.
 
+## Practice 2: the two decisions asked for
+
+- **Architectural choice: one gate for files from outside, one adapter to
+  pandas.** Every CSV or JSON file goes through `sources.validate_source`, and
+  every report is built from `analysis.transactions_to_frame`. The data file
+  and an outside file therefore become the same `list[Transaction]` before
+  pandas sees them, so `analyze` and `analyze --file` produce exactly the same
+  reports (a test compares both outputs). The alternative allowed by the
+  practice, exporting the JSON to a CSV and reading that CSV, was the first
+  version and was replaced; see *Data flow*.
+- **Cleaning decision: invalid records are reported and left out, never
+  corrected.** A record with an impossible date, a non-positive or
+  non-numeric amount, an unknown category, kind or currency, or a repeated id
+  is listed with the reason and excluded from the analysis; the file is not
+  modified. Guessing a correction (for example turning `-45` into `45`, or
+  `2026-13-01` into some real date) would put invented numbers into the
+  totals. For a repeated id the first record is kept, because the program
+  cannot know which one is right. See *Cleaning files from outside* for the
+  details.
+
 ## Layers
 
 | Module | Responsibility | Does not |
@@ -21,8 +41,9 @@ cannot leave a half-written file.
 | `models.py` | Transaction schema and allowed values | Read files, print, validate |
 | `validation.py` | Turn raw input into clean values or a clear `ValueError` | Fix ambiguous data silently |
 | `services.py` | Pure budget logic: ids, adding, importing, filtering, summaries | Touch files, print or ask for input |
-| `storage.py` | Load and save the JSON file, read CSV/JSON imports, export the analysis CSV, back up | Contain budget rules |
-| `analysis.py` | pandas tables over the exported CSV | Print, or read anything but that CSV |
+| `storage.py` | Load and save the JSON data file, back it up | Contain budget rules, read files from outside |
+| `sources.py` | Read CSV (with pandas) and JSON files from outside, check their structure, validate every record | Write anything, fix invalid data |
+| `analysis.py` | Turn validated transactions into a DataFrame, filter it, build the reports and export them as CSV | Read files, validate, print |
 | `cli.py` | Arguments, prompts, first run, output and exit codes | Calculate anything |
 
 Both interfaces (command mode and interactive mode) call the same validation,
@@ -66,26 +87,53 @@ entered. Services are pure functions, which makes them testable without files.
   and the reverse import would be circular. The rule is enforced by design:
   transactions are created only through `parse_record` or `add_transaction`.
 
-## Data flow: one source, CSV for input and analysis
+## Data flow: one storage, one gate for files from outside
 
-## Data flow: one source, CSV only at the edges
+    CSV or JSON file (from outside, optional)
+          |
+          v
+    sources.validate_source ----------> validate: report only, writes nothing
+          |                \
+          |                 \  analyze --file: valid records only
+          | import: only     \
+          | if every record   \
+          | is valid           \
+          v                     v
+    transactions.json -------> analysis.transactions_to_frame
+          ^       |    analyze          |
+          |       |                     v
+          |       |            filter_frame (--month, --category)
+          |       |                     |
+          |       |                     v
+          |       |            overview, monthly_summary, category_ranking
+          |       |                     |
+          |       |                     +--> screen
+          |       |                     +--> --export FOLDER: one CSV per report
+          |       |
+          |       +--> list, summary, backup (read only)
+          |
+    add / interactive
 
-    add / interactive  ----------------+
-                                       v
-    CSV or JSON file  --import-->  transactions.json  --analyze-->  transactions.csv  -->  pandas
-       (optional)                      ^
-                                       |
-                list, summary, backup -+ (read only)
-
-- **JSON is the only source.** Every command reads and writes
+- **JSON is the only storage.** Every command reads and writes
   `transactions.json`. Most data is expected to be entered with `add` or
   `interactive`, starting from an empty file; `import` is an optional way to
-  bring in transactions that already exist elsewhere. CSV appears only at the
-  edges: as one of the input formats for `import` and as the file pandas reads
-  in `analyze`.
-- **The analysis CSV is rebuilt on every `analyze`.** It is never edited and
-  never read by the rest of the program, so it cannot drift from the JSON.
-  Keeping a second copy up to date by hand was rejected for that reason.
+  bring in transactions that already exist elsewhere. Files from outside are
+  only read, never modified.
+- **One gate for files from outside.** `validate`, `import` and the demo
+  first run all call `sources.validate_source`, so a file that passes
+  `validate` is exactly a file that `import` accepts. CSV and JSON both become
+  a list of dicts and go through `parse_record`, so a rule cannot apply to one
+  format and not the other.
+- **pandas reads the transactions through an adapter, not a CSV copy.** The
+  practice allows either. The first version exported `transactions.csv` on
+  every `analyze` and read it back with pandas. It was replaced by
+  `analysis.transactions_to_frame`, which builds the DataFrame from the
+  validated transactions in memory: the CSV was a second copy written only to
+  be read back, and once files from outside had their own validation there
+  was no reason to go through a file. Transactions from the data file and from
+  a validated file are the same `list[Transaction]`, so this function is the
+  only place where data becomes a DataFrame, and every report works the same
+  whatever the data came from.
 - **Demo and real data live in separate folders** (`data/demo/`,
   `data/prod/`) with the same file names. `--demo` only changes the folder, so
   switching to real data means dropping the flag, not cleaning sample records
@@ -94,14 +142,65 @@ entered. Services are pure functions, which makes them testable without files.
   the same reason invalid records block saving: a partial import would drop
   data silently. Imported ids are renumbered after the existing ones, because
   the ids in a file only identify rows within that file.
-- **CSV and JSON imports share the validation.** Both are turned into a list of
-  dicts and go through `parse_record`, so a rule cannot apply to one format and
-  not the other.
 - **The first run never waits for input in command mode.** `add`, `list` or
   `summary` may run from scripts, so they create the file and print a hint;
   only `interactive`, where a person is typing, asks a question.
-- **pandas is imported only by `analyze`.** It takes a moment to load, and the
-  other commands do not need it.
+- **pandas is imported only where it is used**: inside the function that reads
+  a CSV and inside `analyze`. It takes a moment to load, and `add`, `list` and
+  `summary` do not need it.
+
+## Cleaning files from outside
+
+- **A problem that affects every row rejects the file; a problem in one row
+  rejects that row.** A CSV has one header for all its rows, so a missing or
+  unexpected column is reported once for the whole file instead of once per
+  row. In JSON every object carries its own keys, so a missing or unexpected
+  field is a problem of that record only, and the other records can still be
+  valid.
+- **pandas reads every CSV value as text** (`dtype=str`, `keep_default_na=False`).
+  Otherwise pandas would interpret the values first: an empty amount would
+  become `NaN` and `abc` would make the whole column text. Reading text means
+  `validation.py` sees exactly what is written and its message can quote it.
+- **A row with more values than columns rejects the file.** pandas only warns
+  when this happens in the first row and drops the extra values; the warning is
+  turned into an error, because there is no way to know which value is the
+  extra one. A row with fewer values leaves its last cells empty, and that
+  record is reported as invalid.
+- **Duplicate ids keep the first record.** Later records with the same id are
+  reported as `duplicate id`. Neither is "fixed": the program cannot know which
+  one is right. Because import is all or nothing, a file with a duplicate
+  cannot be imported until the user resolves it.
+
+## Reports and export
+
+- **Filter first, then build every report.** `filter_frame` runs once, and the
+  overview, monthly summary and ranking are all built from the rows that are
+  left. The screen and the exported files therefore always show the same
+  selection.
+- **Currency is always part of the grouping.** `overview` groups by
+  `currency`, `monthly_summary` by `currency` and `month`, `category_ranking`
+  by `currency` and `category`. There is no code path that adds EUR and USD.
+- **The percentage denominator is the total expenses of the same currency.**
+  It is computed with `groupby(level="currency").transform("sum")`, so each
+  row is divided by its own currency's total, and `analyze` prints those
+  totals above the ranking. Only categories with expenses have a row, so the
+  total is never 0 inside the ranking. A currency with no expenses has no rows,
+  and `analyze` shows `N/A` for it instead of dividing.
+- **Income and expenses are separate columns**, and a group with only one kind
+  still gets both (`reindex` with 0). The balance is income minus expenses of
+  the same group.
+- **Exported files use the DataFrame index as their first columns**
+  (`currency`, `month`, `category`, `id`), so every column has a name without
+  renaming anything.
+- **The exported `transactions.csv` uses the input format.** It can be checked
+  with `validate`, imported, or analyzed again with `--file`; a test exports
+  it and validates it back.
+- **The analyzed file is never overwritten.** All four target paths are
+  compared with the analyzed file (after `resolve()`) before anything is
+  written; a match stops the export with exit 2 and writes nothing. Earlier
+  reports with the same names are replaced, because they can be generated
+  again. The export happens before the tables are printed, so an error is
+  shown before any output.
 
 ## Backup failure policy
 

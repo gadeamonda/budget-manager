@@ -1,0 +1,5 @@
+id,date,kind,category,amount,currency
+T012,2026-10-05,expense,food,55.20,EUR
+T015,2026-10-15,expense,food,23.90,EUR
+T017,2026-10-27,expense,food,38.40,EUR
+T026,2026-10-17,expense,food,64.00,USD

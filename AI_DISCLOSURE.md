@@ -25,8 +25,12 @@ module, and rejected or changed suggestions that did not fit the course.
 - Two interfaces: command mode and interactive mode.
 - Not checking that a category matches its kind (accepted as a known limitation).
 - Not committing the real data file.
-- One data source: JSON stays the storage, and the CSV for pandas is rebuilt
-  on every `analyze` (the AI first suggested reading the course CSV directly).
+- One data source: JSON stays the storage (the AI first suggested reading the
+  course CSV directly). pandas first read a CSV rebuilt on every `analyze`;
+  I later replaced it with an adapter when I separated validation from
+  analysis.
+- Files from outside are always validated before they are imported, with the
+  same check that `validate` runs on its own.
 - Supporting USD with one summary function that always returns every currency,
   shown as one column per currency.
 - Separate `data/demo/` and `data/prod/` folders, and the first-run behaviour:
@@ -64,8 +68,9 @@ requirements, not just against whether it runs.
 
 ## Practice 2: import, two currencies and pandas analysis
 
-Branch `feature/analysis-pandas`. This part was done as practice for working
-with Git and GitHub: one branch, small commits, each one checked before the
+Branches `feature/analysis-pandas` (merged in PR #3) and
+`feature/pandas-reports`. This part was done as practice for working with Git
+and GitHub: one branch per stage, small commits, each one checked before the
 next step.
 
 ### How the work was split
@@ -73,11 +78,17 @@ next step.
 | Part | Who wrote it | My part |
 | --- | --- | --- |
 | Two currencies (`models.py`, `services.summarize`, `summary` columns) | AI, step by step | Asked how a mixed EUR/USD summary would work, chose one function over two, asked for one column per currency; typed each change and ran the tests |
-| `import` (`storage.read_import_file`, `services.import_transactions`) | AI | Decided that import must accept both CSV and JSON and end in the same JSON file |
+| `import` (`storage.read_import_file`, later replaced by `sources.py`; `services.import_transactions`) | AI | Decided that import must accept both CSV and JSON and end in the same JSON file |
 | Demo and prod folders, first run (`cli.py`) | AI, from my idea | Proposed `data/demo` and `data/prod`, and that a real first run should offer an import or start empty |
-| `export_csv`, `analysis.py`, `analyze` | AI | Chose to rebuild the analysis CSV on every run instead of keeping a second copy |
-| Tests (`test_cli.py`, `test_analysis.py`, new tests in the others) | AI | Ran them after every step |
-| `README.md`, `DESIGN.md` | AI, from my decisions | Corrected the data flow: the first draft implied data always comes from an import, but most data is entered from scratch with `add` |
+| `export_csv`, `analysis.py`, `analyze` | AI | Chose to rebuild the analysis CSV on every run instead of keeping a second copy (later removed, see below) |
+| `sources.py`, `validate` command, `import` using the same check | AI | Defined the pipeline: the app's data file on one side, CSV or JSON files from outside on the other, one tool to validate a file and one to analyze it. Asked what happens when a JSON file has the wrong structure, as with a CSV with missing columns |
+| `analysis.transactions_to_frame` (replaces `export_csv`) | AI, from my decision | Realised that converting the JSON to CSV again was no longer needed once validation and analysis were separate; typed the change in four commits and checked that the tests passed after each one |
+| Reports in `analysis.py`: `filter_frame`, `overview`, `monthly_summary`, `category_ranking` | AI | Compared the practice requirements with the program and asked for what was missing (count of transactions, ranking per currency, percentage with N/A, filters); typed the code in three commits |
+| `analyze --month`, `--category`, `--file` (`cli.py`) | AI, from my requirement | Required that a file from outside could be analyzed with the same capability as my own data file |
+| `analysis.export_reports`, `analyze --export` | AI, from my requirement | Required that any report could be exported, not only the two the practice asks for; typed the code in two commits |
+| Tests (`test_sources.py`, `test_cli.py`, `test_analysis.py`, new tests in the others) | AI | Ran them after every step; fixed my own mistakes when they failed |
+| `examples/` | AI ran the two `--export` commands shown in the README | Checked the files |
+| `README.md`, `DESIGN.md`, interpretation of the sample data | AI, from my decisions | Corrected the data flow: the first draft implied data always comes from an import, but most data is entered from scratch with `add`. Reviewed the rest |
 | Git (branch, staging, commits, push) | Me, guided by AI | Learned to stage files before committing and to keep one change per commit |
 
 ### Problems found while checking
@@ -85,9 +96,21 @@ next step.
 - The AI's checks found two bugs in existing code: amounts such as `inf` and
   `nan` were accepted as valid (found by running the course's invalid CSV), and
   `pyproject.toml` did not match `uv.lock`.
+- Reading a CSV with pandas, a row with one value too many was not an error:
+  pandas only printed a warning and dropped the extra value, or took the first
+  column as the index so every column shifted and the error messages were
+  wrong. The fix turns that warning into an error that rejects the file, and
+  two tests cover the extra value in the first row and in a later row.
+- Checking the output of `analyze` in the terminal showed two display
+  problems in the AI's first version of the reports: a column with only zeros
+  was shown as `0` instead of `0.00`, and the header showed the full absolute
+  path of the file. Both were fixed before I typed the code.
 - My own mistakes, found by running the tests or reading the output: a test
   pasted into `validation.py` instead of the test file, parts of the `import`
-  command missing in `cli.py`, and a Markdown list item indented by mistake.
+  command missing in `cli.py`, a Markdown list item indented by mistake, a
+  typo in a test (`"Expenses ranking"` instead of `"Expense ranking"`), and,
+  while adding `analyze --file`, deleting the first-run lines of `main` by
+  accident, which made 8 tests fail until I put them back.
 
 ### Prompts used (summarized, translated from Spanish)
 
@@ -101,3 +124,79 @@ next step.
   offer to import a JSON or CSV, or create the JSON."
 - "Give me the step by step" for each part, and "check that it is right" after
   each commit.
+- "One thing is the database the app works with, the transactions JSON. Another
+  thing is the CSV or JSON files I can feed it with. Then there are two tools:
+  one that validates that feed, and one that analyzes content, either the
+  outside file or the app's database."
+- "Before an import there must be a validation, I should be able to analyze a
+  file on its own with the same capability as my own database, and I should be
+  able to export any report."
+- "What would happen if the structure of the JSON were wrong?"
+- "I still have doubts whether my program meets the practice requirements",
+  which led to a point-by-point comparison with the assignment.
+- "Let's go to the analysis with pandas", "give me the step by step of step 3",
+  "start with examples and the documentation".
+
+### Two AI outputs I checked
+
+**1. Infinite amounts were accepted**
+
+- Input: Row T009 with 'inf' in amount from the invalid transactions csv.
+- Expected: Rejected, like it happened with 'abc' or -45.
+- What happened: It was accepted as a valid transaction. It would have broken the aggregation functions.
+- Who wrote it: `validate_amount` was written by the AI in Practice 1.
+- How it was found: T009 did not appear in the errors.
+- Correction: `math.isfinite` in `validate_amount`, with the message `amount must be a finite number, got 'inf'`.
+- How it was verified: with the test `test_amount_rejects_infinity_and_nan`, and by running `budget validate` on the invalid CSV again.
+
+**2. The data flow in the documentation**
+
+- Input: the README and DESIGN draft to recreate the data flow in demo/prod
+- Expected: the data flow, where data is written through 'add' or 'interactive', but 'import' from a file is optional as a way to write data.
+- Actual: the diagram explained that data always come from an import, when it should have explained this step was optional.
+- Correction: I pointed it out and the AI rewrote the section: most data is entered with `add` or `interactive` from an empty file, and `import` is optional. I checked it against the program: a real first run creates an empty file.
+
+### In my own words
+
+**Monthly grouping**
+First, the date string is converted with `pd.to_datetime`, and a new column `month` is derived with `dt.strftime("%Y-%m")`.
+Using `pivot_table`, the rows (the index) are the combination of `currency` and `month`, and `kind` goes in the columns to have `expense` and `income`; `values="amount"` with `aggfunc="sum"` puts the sum of the amounts in each cell.
+A month with only one kind still gets both columns (with 0), and the balance is income minus expenses. The currency is part of the rows so that EUR and USD are never added together.
+
+**Category percentage**
+The code keeps only expenses (kind == "expense"), then groups by currency and category and sums each group.
+Within each currency, categories are sorted from largest to smallest and ranked with cumcount() + 1, and transform("sum") puts the currency's total on every row, so share_pct = category / total × 100.
+Currencies are never mixed: housing is 2,550 / 3,248.95 EUR = 78.49 %, and transport is 120 / 184 USD = 65.22 %. The total covers only the filtered selection.
+It never divides by zero: a currency with no expenses shows EUR 0.00, share N/A instead.
+
+**Invalid-row handling**
+
+- **One validation for every entry point.** `validation.py` is the key to
+handle invalid rows in all the entry points: `add`/`interactive`, an external
+file (Practice 2) and the `transactions.json` itself if it were edited by
+hand. With `add`, the program does not store a row with errors: nothing is
+saved. In interactive mode, the program asks to try the entry again.
+
+- **Validation comes before the analysis.** The program can analyze either an
+external file or the data file. The analysis for both relies on the same
+conversion to a DataFrame, so the validation comes before the analysis: the
+DataFrame only ever contains valid rows. As a rule, the data file is already
+consistent, but if it was corrupted by hand, the invalid records are skipped
+with a warning, and `add`, `interactive` and `import` refuse to save until it
+is fixed. An external file, however, can come with errors, and they are
+treated differently according to their nature:
+
+- **The whole file**, like a missing column: nothing is analyzed, because
+  the problem affects every row.
+- **One row**: the row is left out and reported with its number, id and
+  reason, for example `Record 6 (T005): amount must be > 0, got -45.0`.
+- **A duplicate id**: the first record is kept and the later one is reported
+  as `duplicate id`, because the program cannot know which one is right.
+
+**Each command uses this differently.** With
+`tests/fixtures/invalid_transactions.csv` (3 valid rows, 13 invalid):
+`validate` only reports the 13 errors (exit 1); `import` imports nothing, not
+even the 3 valid rows (all or nothing); `analyze --file` analyzes the 3 valid
+rows and warns about the 13 left out. In every case the program never
+corrects a value and never modifies the original file, because a correction
+(turning `-45` into `45`, for example) would be a guess.

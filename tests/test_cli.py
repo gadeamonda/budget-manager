@@ -53,11 +53,156 @@ def test_interactive_first_run_can_import(monkeypatch, tmp_path):
     assert len(read_json(tmp_path / "prod" / "transactions.json")) == 27
 
 
-def test_analyze_rebuilds_the_csv(monkeypatch, tmp_path, capsys):
+def test_analyze_reads_the_data_file_directly(monkeypatch, tmp_path, capsys):
     use_tmp_folders(monkeypatch, tmp_path)
     assert cli.main(["--demo", "analyze"]) == 0
-    csv_path = tmp_path / "demo" / "transactions.csv"
-    assert csv_path.exists()
     output = capsys.readouterr().out
-    assert "Monthly totals" in output
-    assert "Expenses by category" in output
+    assert "Monthly summary" in output
+    assert "Expense ranking" in output
+    assert not (tmp_path / "demo" / "transactions.csv").exists()  # no CSV copy any more
+
+
+
+# ---------- validate and import: the same check, before anything is saved ----------
+
+FIXTURES = cli.PROJECT_ROOT / "tests" / "fixtures"
+
+
+def test_validate_valid_file(monkeypatch, tmp_path, capsys):
+    use_tmp_folders(monkeypatch, tmp_path)
+    assert cli.main(["validate", str(cli.DEMO_SEED)]) == 0
+    assert "27 record(s), 27 valid, 0 invalid" in capsys.readouterr().out
+
+
+def test_validate_invalid_file_writes_nothing(monkeypatch, tmp_path, capsys):
+    use_tmp_folders(monkeypatch, tmp_path)
+    assert cli.main(["validate", str(FIXTURES / "invalid_transactions.csv")]) == 1
+    output = capsys.readouterr().out
+    assert "16 record(s), 3 valid, 13 invalid" in output
+    assert "Record 3 (T002): duplicate id" in output
+    assert not (tmp_path / "prod").exists()  # no data file was created
+
+
+def test_validate_missing_file(monkeypatch, tmp_path, capsys):
+    use_tmp_folders(monkeypatch, tmp_path)
+    assert cli.main(["validate", str(tmp_path / "nope.csv")]) == 1
+    assert "does not exist" in capsys.readouterr().err
+
+
+def test_import_valid_file(tmp_path):
+    path = tmp_path / "mine.json"
+    assert cli.main(["--data", str(path), "import", str(cli.DEMO_SEED)]) == 0
+    assert len(read_json(path)) == 27
+
+
+def test_import_invalid_file_imports_nothing(tmp_path):
+    path = tmp_path / "mine.json"
+    cli.main(["--data", str(path), "import", str(cli.DEMO_SEED)])
+    before = path.read_bytes()
+    assert cli.main(["--data", str(path), "import",
+                     str(FIXTURES / "invalid_transactions.csv")]) == 1
+    assert path.read_bytes() == before  # all or nothing: not even the 3 valid rows
+
+
+
+
+# ---------- analyze: the same reports for the data file and for any file ----------
+
+def test_analyze_demo_data(monkeypatch, tmp_path, capsys):
+    use_tmp_folders(monkeypatch, tmp_path)
+    assert cli.main(["--demo", "analyze"]) == 0
+    output = capsys.readouterr().out
+    assert "Overview" in output
+    assert "Monthly summary" in output
+    assert "(EUR 3248.95; USD 184.00)" in output  # the denominators of share_pct
+    assert "housing           1   2550.00      78.49" in output
+
+
+def test_analyze_with_filters(monkeypatch, tmp_path, capsys):
+    use_tmp_folders(monkeypatch, tmp_path)
+    assert cli.main(["--demo", "analyze", "--month", "2026-10", "--category", "food"]) == 0
+    output = capsys.readouterr().out
+    assert "(month 2026-10, category food)" in output
+    assert "(EUR 117.50; USD 64.00)" in output
+
+
+def test_analyze_shows_na_when_there_are_no_expenses(monkeypatch, tmp_path, capsys):
+    use_tmp_folders(monkeypatch, tmp_path)
+    assert cli.main(["--demo", "analyze", "--category", "salary"]) == 0
+    output = capsys.readouterr().out
+    assert "EUR 0.00, share N/A" in output
+    assert "No expenses." in output
+
+
+def test_analyze_filter_without_matches(monkeypatch, tmp_path, capsys):
+    use_tmp_folders(monkeypatch, tmp_path)
+    assert cli.main(["--demo", "analyze", "--month", "2025-01"]) == 0
+    assert "No transactions to analyze." in capsys.readouterr().out
+
+
+def test_analyze_rejects_an_invalid_filter(monkeypatch, tmp_path, capsys):
+    use_tmp_folders(monkeypatch, tmp_path)
+    assert cli.main(["--demo", "analyze", "--month", "2026-13"]) == 2
+    assert cli.main(["--demo", "analyze", "--category", "pizza"]) == 2
+
+
+
+
+def test_analyze_file_skips_invalid_records(monkeypatch, tmp_path, capsys):
+    use_tmp_folders(monkeypatch, tmp_path)
+    path = FIXTURES / "invalid_transactions.csv"
+    before = path.read_bytes()
+    assert cli.main(["analyze", "--file", str(path)]) == 0
+    captured = capsys.readouterr()
+    assert "13 invalid record(s) left out of the analysis" in captured.err
+    assert "EUR                  3 2500.00    868.50  1631.50" in captured.out
+    assert path.read_bytes() == before
+    assert not (tmp_path / "prod").exists()  # the data file was not involved
+
+
+def test_analyze_file_and_data_give_the_same_report(monkeypatch, tmp_path, capsys):
+    use_tmp_folders(monkeypatch, tmp_path)
+    cli.main(["--demo", "analyze"])
+    from_data = capsys.readouterr().out.split("\n", 1)[1]  # without the "Analysis of" line
+    cli.main(["analyze", "--file", str(cli.DEMO_SEED)])
+    from_file = capsys.readouterr().out.split("\n", 1)[1]
+    assert from_file == from_data
+
+
+def test_analyze_missing_file(monkeypatch, tmp_path, capsys):
+    use_tmp_folders(monkeypatch, tmp_path)
+    assert cli.main(["analyze", "--file", str(tmp_path / "nope.csv")]) == 1
+    assert "does not exist" in capsys.readouterr().err
+
+
+
+# ---------- analyze --export ----------
+
+def test_analyze_exports_the_filtered_reports(monkeypatch, tmp_path, capsys):
+    use_tmp_folders(monkeypatch, tmp_path)
+    out = tmp_path / "reports"
+    assert cli.main(["--demo", "analyze", "--month", "2026-10", "--export", str(out)]) == 0
+    assert "Reports exported to" in capsys.readouterr().out
+    monthly = (out / "monthly_summary.csv").read_text(encoding="utf-8").splitlines()
+    assert monthly == [
+        "currency,month,income,expenses,balance",
+        "EUR,2026-10,2500.00,1087.50,1412.50",
+        "USD,2026-10,300.00,184.00,116.00",
+    ]
+
+
+def test_analyze_export_refuses_to_overwrite_the_analyzed_file(tmp_path, capsys):
+    analyzed = tmp_path / "transactions.csv"
+    analyzed.write_bytes(cli.DEMO_SEED.read_bytes())
+    before = analyzed.read_bytes()
+    assert cli.main(["analyze", "--file", str(analyzed), "--export", str(tmp_path)]) == 2
+    assert "would overwrite" in capsys.readouterr().err
+    assert analyzed.read_bytes() == before
+
+
+def test_analyze_export_with_nothing_to_analyze(monkeypatch, tmp_path, capsys):
+    use_tmp_folders(monkeypatch, tmp_path)
+    out = tmp_path / "reports"
+    assert cli.main(["--demo", "analyze", "--month", "2025-01", "--export", str(out)]) == 0
+    assert "Nothing was exported." in capsys.readouterr().out
+    assert not out.exists()

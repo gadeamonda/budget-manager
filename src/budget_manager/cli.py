@@ -7,6 +7,7 @@ and turns errors into exit codes:
 """
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -20,12 +21,11 @@ from budget_manager.services import (
 from budget_manager.storage import (
     StorageError,
     backup,
-    export_csv,
     load_transactions,
-    read_import_file,
     save_transactions,
 )
-
+from budget_manager.sources import validate_source
+from budget_manager.validation import validate_category, validate_month
 
 # Absolute paths computed from this file, so the program works from any folder
 # (cli.py -> budget_manager -> src -> project root).
@@ -84,7 +84,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     commands.add_parser("interactive", help="enter several transactions in a session")
 
-    commands.add_parser("analyze", help="rebuild the analysis CSV and analyze it with pandas")
+    analyze = commands.add_parser(
+        "analyze", help="overview, monthly summary and expense ranking (pandas)"
+    )
+    analyze.add_argument(
+        "--file", type=Path, default=None,
+        help="analyze this CSV or JSON file instead of your data (invalid records are skipped)",
+    )
+    analyze.add_argument("--month", help="only this year-month, YYYY-MM")
+    analyze.add_argument("--category", help="only this category, e.g. food")
+    analyze.add_argument(
+        "--export", type=Path, default=None, metavar="FOLDER",
+        help="also write the reports as CSV files in this folder",
+    )
 
     import_cmd = commands.add_parser("import", help="add transactions from a CSV or JSON file")
     import_cmd.add_argument(
@@ -92,6 +104,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="CSV or JSON file with the fields id, date, kind, category, amount, currency",
     )
 
+    validate_cmd = commands.add_parser("validate", help="check a CSV or JSON file without importing it"
+    )
+
+    validate_cmd.add_argument("file", type=Path, help="CSV or JSON file to check")
     return parser
 
 
@@ -171,7 +187,7 @@ def cmd_summary(args, transactions) -> int:
 
 
 def cmd_import(args, transactions) -> int:
-    imported, errors = read_import_file(args.file)
+    imported, errors = validate_source(args.file)
     if errors:
         for message in errors:
             print_error(message)
@@ -186,26 +202,106 @@ def cmd_import(args, transactions) -> int:
     print(f"Imported {len(imported)} transaction(s) into {args.data} ({len(updated)} in total).")
     return 0
 
+def print_table(title, table) -> None:
+    """Print a title and a pandas table, amounts with 2 decimals."""
+    print(title)
+    print(table.to_string(float_format="{:.2f}".format))
+    print()
+
+
 def cmd_analyze(args, transactions) -> int:
     # Imported here, not at the top: pandas takes a moment to load, and only
     # this command needs it, so add, list and summary stay fast.
-    from budget_manager.analysis import expenses_by_category, load_csv, monthly_totals
+    from budget_manager.analysis import (
+        category_ranking,
+        export_reports,
+        filter_frame,
+        monthly_summary,
+        overview,
+        transactions_to_frame,
+    )
 
-    csv_path = args.data.with_suffix(".csv")
-    export_csv(csv_path, transactions)
-    print_notice(f"Analysis file updated: {csv_path}")
+    # Same rules as everywhere else: a wrong month or category is invalid input.
+    month = validate_month(args.month) if args.month else None
+    category = validate_category(args.category) if args.category else None
 
-    if not transactions:
+    selection = []
+    if month:
+        selection.append(f"month {month}")
+    if category:
+        selection.append(f"category {category}")
+    # Path relative to the current folder: shorter, and the same on every computer.
+    analyzed_file = args.file if args.file is not None else args.data
+    source = os.path.relpath(analyzed_file)
+    print(f"Analysis of {source} ({', '.join(selection) or 'all transactions'})")
+    print()
+
+    df = filter_frame(transactions_to_frame(transactions), month, category)
+    if df.empty:
         print("No transactions to analyze.")
+        if args.export is not None:
+            print("Nothing was exported.")
         return 0
 
-    df = load_csv(csv_path)
-    print("Monthly totals")
-    print(monthly_totals(df).to_string(float_format="{:.2f}".format))
-    print()
-    print("Expenses by category")
-    print(expenses_by_category(df).to_string(float_format="{:.2f}".format))
+    # Export first: if the folder is wrong, the error comes before any table.
+    if args.export is not None:
+        try:
+            paths = export_reports(df, args.export, analyzed_file)
+        except OSError as error:
+            raise StorageError(f"cannot export to {args.export}: {error}") from None
+        
+    totals = overview(df)
+    print_table("Overview", totals)
+    print_table("Monthly summary", monthly_summary(df))
+
+    # The denominator of share_pct is each currency's total expenses. With no
+    # expenses in a currency there is nothing to divide: show N/A instead.
+    denominators = [
+        f"{currency} {total:.2f}" if total > 0 else f"{currency} 0.00, share N/A"
+        for currency, total in totals["expenses"].items()
+    ]
+    print("Expense ranking")
+    print(
+        "share_pct = category expenses / total expenses of the same currency "
+        f"({'; '.join(denominators)})"
+    )
+    ranking = category_ranking(df)
+    if ranking.empty:
+        print("No expenses.")
+    else:
+        print(ranking.to_string(float_format="{:.2f}".format))
+
+    if args.export is not None:
+        print()
+        print(f"Reports exported to {args.export}: {', '.join(p.name for p in paths)}")
     return 0
+
+
+def cmd_analyze_file(args) -> int:
+    """analyze --file: the same analysis, on the valid records of a CSV or JSON file."""
+    transactions, errors = validate_source(args.file)
+    for message in errors:
+        print(f"warning: skipped {message}", file=sys.stderr)
+    if errors:
+        print_notice(
+            f"{len(errors)} invalid record(s) left out of the analysis; "
+            f"{args.file} was not modified."
+        )
+    return cmd_analyze(args, transactions)
+
+
+def cmd_validate(args) -> int:
+    """Report on a CSV or JSON file. Reads it only: nothing is written."""
+    transactions, errors = validate_source(args.file)
+    total = len(transactions) + len(errors)
+    print(f"{args.file}: {total} record(s), {len(transactions)} valid, {len(errors)} invalid.")
+    for message in errors:
+        print(f"  {message}")
+    if errors:
+        print("import accepts only files with no invalid records.")
+        return 1
+    return 0
+
 
 def cmd_backup(args) -> int:
     destination = backup(
@@ -270,7 +366,7 @@ def ask_initial_import() -> list:
         if not answer:
             return []
         try:
-            imported, errors = read_import_file(Path(answer).expanduser())
+            imported, errors = validate_source(Path(answer).expanduser())
         except StorageError as error:
             print_error(f"{error}. Try again.")
             continue
@@ -291,7 +387,7 @@ def prepare_first_run(args) -> None:
     file and print a hint once (they must never wait for an answer).
     """
     if args.demo:
-        imported, errors = read_import_file(DEMO_SEED)
+        imported, errors = validate_source(DEMO_SEED)
         if errors:
             raise StorageError(f"{DEMO_SEED} has invalid records: {errors[0]}")
         save_transactions(args.data, import_transactions([], imported))
@@ -317,6 +413,13 @@ def main(argv: list[str] | None = None) -> int:
         args.data = folder / DATA_FILE
 
     try:
+        # validate and analyze --file only read the given file:
+        # no data file, no first run.
+        if args.command == "validate":
+            return cmd_validate(args)
+        if args.command == "analyze" and args.file is not None:
+            return cmd_analyze_file(args)
+
         # First run of a mode: only for the default files, never for --data.
         if default_file and not args.data.exists() and args.command not in NO_FIRST_RUN:
             prepare_first_run(args)
