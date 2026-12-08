@@ -472,3 +472,14 @@ budget-manager/
 ├── AI_DISCLOSURE.md    # How AI assistance was used
 └── pyproject.toml
 ```
+
+## Submission (Practice 2)
+
+Version to assess: commit
+[`5556434`](https://github.com/gadeamonda/budget-manager/commit/55564344fd2085fbef792c53000858c5e1074906)
+on `main` (merge of pull request #4), also tagged `practice-2`.
+The only later commit adds this section to the README.
+
+Checked before submitting in a fresh clone of that commit: `uv sync`,
+`uv run pytest` (126 passed), and every `validate` and `analyze` command in
+this README.
