@@ -9,6 +9,7 @@ and turns errors into exit codes:
 import argparse
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from budget_manager.models import DEFAULT_CURRENCY
@@ -16,6 +17,7 @@ from budget_manager.services import (
     add_transaction,
     filter_by_month,
     import_transactions,
+    remove_transaction,
     summarize,
 )
 from budget_manager.storage import (
@@ -25,7 +27,7 @@ from budget_manager.storage import (
     save_transactions,
 )
 from budget_manager.sources import validate_source
-from budget_manager.validation import validate_category, validate_month
+from budget_manager.validation import validate_category, validate_id, validate_month
 
 # Absolute paths computed from this file, so the program works from any folder
 # (cli.py -> budget_manager -> src -> project root).
@@ -38,7 +40,7 @@ DEFAULT_BACKUPS = PROJECT_ROOT / "backups"
 
 # Commands that save the file. They refuse to run if the file has invalid
 # records, because saving would silently drop them.
-WRITE_COMMANDS = {"add", "import", "interactive"}
+WRITE_COMMANDS = {"add", "import", "interactive", "delete"}
 
 # Commands that must not create the data file on a first run: import creates
 # it with its own data, and backup must not copy an empty file.
@@ -84,6 +86,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     commands.add_parser("interactive", help="enter several transactions in a session")
 
+    delete = commands.add_parser(
+        "delete", help="delete one transaction by id (a backup is made first)"
+    )
+    delete.add_argument("id", help="id of the transaction, e.g. T028")
+    delete.add_argument(
+        "--yes", action="store_true", help="do not ask for confirmation (for scripts)"
+    )
+
     analyze = commands.add_parser(
         "analyze", help="overview, monthly summary and expense ranking (pandas)"
     )
@@ -128,6 +138,35 @@ def cmd_add(args, transactions) -> int:
     )
     save_transactions(args.data, transactions)
     print(f"Saved {format_transaction(transactions[-1])}")
+    return 0
+
+
+def cmd_delete(args, transactions) -> int:
+    """Delete one transaction by id, after a confirmation and a backup."""
+    transaction_id = validate_id(args.id)
+    remaining = remove_transaction(transactions, transaction_id)  # ValueError if missing
+    target = next(t for t in transactions if t.id == transaction_id)
+
+    if not args.yes:
+        line = (
+            f"{target.id}  {target.date}  {target.kind}  {target.category}  "
+            f"{target.signed_amount:+.2f} {target.currency}"
+        )
+        answer = ask(f"Delete {line}? [y/N] ")
+        if answer is None or answer.lower() not in {"y", "yes"}:
+            print("Nothing was deleted.")
+            return 0
+
+    # Backup first, in its own folder so the rotation of `budget backup` never
+    # removes it. Microseconds in the name: two deletes in the same second do
+    # not collide. If the backup fails, StorageError stops here: nothing deleted.
+    deletes_dir = DEFAULT_BACKUPS / "deletes"
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    destination = deletes_dir / f"{args.data.stem}-{stamp}{args.data.suffix}"
+    copy = backup(args.data, deletes_dir, destination=destination)
+
+    save_transactions(args.data, remaining)
+    print(f"Deleted {transaction_id} (backup: {os.path.relpath(copy)})")
     return 0
 
 
@@ -450,7 +489,7 @@ def main(argv: list[str] | None = None) -> int:
         if errors and args.command in WRITE_COMMANDS:
             print_error(
                 f"{args.data} has {len(errors)} invalid record(s); "
-                "fix them before adding, or they would be lost when saving."
+                "fix them before saving, or they would be lost."
             )
             return 1
 
@@ -466,6 +505,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_import(args, transactions)
         elif args.command == "interactive":
             return run_interactive(args, transactions)
+        elif args.command == "delete":
+            return cmd_delete(args, transactions)
 
     except StorageError as error:
         print_error(str(error))

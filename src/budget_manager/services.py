@@ -53,6 +53,18 @@ def add_transaction(
     validate_category_for_kind(new.category, new.kind)
     return transactions + [new]
 
+def remove_transaction(transactions: list[Transaction], id: str) -> list[Transaction]:
+    """Return a NEW list without the transaction with this id.
+
+    The original list is not modified. Raises ValueError if no transaction
+    has that id. id must already be clean (validation.validate_id).
+    """
+    remaining = [t for t in transactions if t.id != id]
+    if len(remaining) == len(transactions):
+        raise ValueError(f"no transaction with id {id}; nothing was deleted")
+    return remaining
+
+
 def import_transactions(
     existing: list[Transaction], imported: list[Transaction]
 ) -> list[Transaction]:

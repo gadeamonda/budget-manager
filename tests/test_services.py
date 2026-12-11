@@ -11,7 +11,8 @@ from budget_manager.services import (
     filter_by_month,
     next_id,
     summarize,
-    import_transactions
+    import_transactions,
+    remove_transaction,
 )
 
 
@@ -166,3 +167,32 @@ def test_import_renumbers_after_existing_ids():
 def test_import_into_empty_list_starts_at_t001():
     imported = [make("T050", "2026-10-01", "expense", "food", 5.0)]
     assert [t.id for t in import_transactions([], imported)] == ["T001"]
+
+# ---------- remove_transaction ----------
+
+def test_remove_returns_a_new_list_without_that_id():
+    result = remove_transaction(SEPTEMBER_AND_OCTOBER, "T003")
+    assert [t.id for t in result] == ["T001", "T002", "T004", "T005"]
+    assert len(SEPTEMBER_AND_OCTOBER) == 5  # the original list is not modified
+
+
+def test_remove_missing_id_raises():
+    with pytest.raises(ValueError, match="no transaction with id T999; nothing was deleted"):
+        remove_transaction(SEPTEMBER_AND_OCTOBER, "T999")
+
+
+def test_remove_from_empty_list_raises():
+    with pytest.raises(ValueError, match="no transaction with id T001"):
+        remove_transaction([], "T001")
+
+
+def test_next_id_reuses_the_id_after_removing_the_highest():
+    # Documented behavior: next_id is highest + 1, so T005 comes back.
+    result = remove_transaction(SEPTEMBER_AND_OCTOBER, "T005")
+    assert next_id(result) == "T005"
+
+
+def test_next_id_does_not_reuse_a_lower_id():
+    # Boundary: removing any id below the highest leaves a gap that is not reused.
+    result = remove_transaction(SEPTEMBER_AND_OCTOBER, "T002")
+    assert next_id(result) == "T006"
