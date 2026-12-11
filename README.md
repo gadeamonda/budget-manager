@@ -481,7 +481,8 @@ budget-manager/
 Version to assess: commit
 [`5556434`](https://github.com/gadeamonda/budget-manager/commit/55564344fd2085fbef792c53000858c5e1074906)
 on `main` (merge of pull request #4), also tagged `practice-2`.
-The only later commit adds this section to the README.
+The tag `practice-2` marks the assessed version; later commits on `main` are
+post-submission changes for the team's final version (see AI_DISCLOSURE.md).
 
 Checked before submitting in a fresh clone of that commit: `uv sync`,
 `uv run pytest` (126 passed), and every `validate` and `analyze` command in
