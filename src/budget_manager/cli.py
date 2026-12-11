@@ -210,7 +210,10 @@ def print_table(title, table) -> None:
     print()
 
 
-def cmd_analyze(args, transactions) -> int:
+def cmd_analyze(args, transactions, errors) -> int:
+    """Print the reports. errors are the records skipped while loading
+    the data (from the file with --file, or from the data file): --export
+    writes them to invalid_rows.csv."""
     # Imported here, not at the top: pandas takes a moment to load, and only
     # this command needs it, so add, list and summary stay fast.
     from budget_manager.analysis import (
@@ -247,7 +250,7 @@ def cmd_analyze(args, transactions) -> int:
     # Export first: if the folder is wrong, the error comes before any table.
     if args.export is not None:
         try:
-            paths = export_reports(df, args.export, analyzed_file)
+            paths = export_reports(df, args.export, analyzed_file, errors)
         except OSError as error:
             raise StorageError(f"cannot export to {args.export}: {error}") from None
         
@@ -289,7 +292,7 @@ def cmd_analyze_file(args) -> int:
             f"{len(errors)} invalid record(s) left out of the analysis; "
             f"{args.file} was not modified."
         )
-    return cmd_analyze(args, transactions)
+    return cmd_analyze(args, transactions, errors)
 
 
 def cmd_validate(args) -> int:
@@ -456,7 +459,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "summary":
             return cmd_summary(args, transactions)
         elif args.command == "analyze":
-            return cmd_analyze(args, transactions)
+            return cmd_analyze(args, transactions, errors)
         elif args.command == "import":
             return cmd_import(args, transactions)
         elif args.command == "interactive":

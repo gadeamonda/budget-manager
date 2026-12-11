@@ -378,7 +378,7 @@ uv run budget analyze --file data/demo/sample_transactions.csv --export examples
 uv run budget analyze --file data/demo/sample_transactions.csv --month 2026-10 --category food --export examples/2026-10-food
 ```
 
-Each export writes four CSV files. The first columns are the groups
+Each export writes five CSV files. The first columns are the groups
 (`currency`, `month`, `category`) and every column has a name:
 
 | File | Columns |
@@ -387,11 +387,34 @@ Each export writes four CSV files. The first columns are the groups
 | `monthly_summary.csv` | `currency, month, income, expenses, balance` |
 | `category_ranking.csv` | `currency, category, rank, expenses, share_pct` |
 | `transactions.csv` | `id, date, kind, category, amount, currency`: the transactions behind the reports |
+| `invalid_rows.csv` | `record, id, reason`: the records skipped in this run |
 
 `transactions.csv` has the same format as an input file, so it can be checked
 again with `validate`, imported, or analyzed with `--file`.
 
-The export **never overwrites the analyzed file**: if one of the four names
+`invalid_rows.csv` lists every record left out of the analysis: from the file
+with `--file`, or from the data file without it. It is the same list as the
+`warning: skipped ...` lines, one row per record, for example
+`2,T002,"duplicate id T002, every copy is rejected (records 2, 3)"`. It is
+written every time, with only the header when nothing was skipped, so an
+export always has the same five files. The skipped records are not filtered
+by `--month` or `--category`: an invalid record may not have a valid date or
+category to filter by. When the selection has no transactions at all,
+nothing is exported, as before.
+
+```bash
+uv run budget analyze --file tests/fixtures/invalid_transactions.csv --export reports/invalid
+```
+
+```text
+record,id,reason
+2,T002,"duplicate id T002, every copy is rejected (records 2, 3)"
+3,T002,"duplicate id T002, every copy is rejected (records 2, 3)"
+4,T003,"date must be a real date in YYYY-MM-DD format, got '2026-13-01'"
+...
+```
+
+The export **never overwrites the analyzed file**: if one of the five names
 would replace it, nothing is written and the command stops with exit 2.
 Reports already in the folder with the same names are replaced, since they
 can always be generated again.

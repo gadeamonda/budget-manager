@@ -6,7 +6,9 @@ place where they become a DataFrame, so every report works the same on
 both. Nothing here prints: functions return DataFrames and cli.py shows them.
 """
 
+import re
 from pathlib import Path
+
 import pandas as pd
 
 from budget_manager.models import FIELDS, Transaction
@@ -97,12 +99,41 @@ def selected_transactions(df: pd.DataFrame) -> pd.DataFrame:
     return table.set_index("id")
 
 
-def export_reports(df: pd.DataFrame, folder: Path, analyzed_file: Path) -> list[Path]:
+# "Record 4 (T004): reason", or "Record 10: reason" when the record has no
+# id prefix (it was not an object). The id is everything up to "): ".
+ERROR_MESSAGE = re.compile(r"Record (\d+)(?: \((.*?)\))?: (.*)", re.DOTALL)
+
+
+def split_error_message(message: str) -> tuple:
+    """Split "Record 4 (T004): reason" into (4, "T004", "reason").
+
+    A message without an id gives "" as id. A message in any other format
+    gives ("", "", message), so nothing is lost.
+    """
+    match = ERROR_MESSAGE.fullmatch(message)
+    if match is None:
+        return "", "", message
+    record, id_, reason = match.groups()
+    return int(record), id_ or "", reason
+
+
+def invalid_rows(errors: list[str]) -> pd.DataFrame:
+    """One row per skipped record: record, id, reason. Indexed by record."""
+    rows = [split_error_message(message) for message in errors]
+    return pd.DataFrame(rows, columns=["record", "id", "reason"]).set_index("record")
+
+
+def export_reports(
+    df: pd.DataFrame, folder: Path, analyzed_file: Path, errors: list[str]
+) -> list[Path]:
     """Write every report as a CSV file in folder and return the paths.
 
-    The index levels (currency, month, category, id) become the first
-    columns, so every file has a name for each column. analyzed_file is the
-    file the data came from: it is never overwritten (ValueError instead).
+    The index levels (currency, month, category, id, record) become the first
+    columns, so every file has a name for each column. errors are the
+    messages of the records skipped in this run; they become
+    invalid_rows.csv, written every time (header only when there are none)
+    so an export is always the same set of files. analyzed_file is the file
+    the data came from: it is never overwritten (ValueError instead).
     Existing reports with the same names are replaced.
     """
     reports = {
@@ -110,6 +141,7 @@ def export_reports(df: pd.DataFrame, folder: Path, analyzed_file: Path) -> list[
         "monthly_summary.csv": monthly_summary(df),
         "category_ranking.csv": category_ranking(df),
         "transactions.csv": selected_transactions(df),
+        "invalid_rows.csv": invalid_rows(errors),
     }
     folder = Path(folder)
     paths = [folder / name for name in reports]
