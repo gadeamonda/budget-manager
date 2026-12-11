@@ -43,24 +43,43 @@ def read_json_list(path: Path) -> list:
     return data
 
 
+def _positions_by_id(records: list) -> dict[str, list[int]]:
+    """Map each id to the positions (from 1) of the records that use it.
+
+    Ids are compared as validate_id cleans them (spaces removed, case kept),
+    so "T002" and " T002 " are the same id. Every record counts, even one
+    that is invalid for another reason: its id is still taken.
+    """
+    positions = {}
+    for index, record in enumerate(records, start=1):
+        if isinstance(record, dict) and isinstance(record.get("id"), str):
+            positions.setdefault(record["id"].strip(), []).append(index)
+    return positions
+
+
 def parse_records(records: list) -> tuple[list[Transaction], list[str]]:
     """Validate raw records (dicts). Return (valid transactions, error messages).
 
-    Invalid records and repeated ids are skipped and reported, never fixed.
+    One entry per record, in one list or the other. Invalid records are
+    skipped and reported, never fixed. An id used by more than one record
+    rejects every copy: the program cannot know which one is right.
     """
+    positions = _positions_by_id(records)
     transactions = []
     errors = []
-    seen_ids = set()
     for index, record in enumerate(records, start=1):
         try:
             transaction = parse_record(record, index)
         except ValueError as error:
             errors.append(str(error))
             continue
-        if transaction.id in seen_ids:
-            errors.append(f"Record {index} ({transaction.id}): duplicate id")
+        copies = positions[transaction.id]
+        if len(copies) > 1:
+            errors.append(
+                f"Record {index} ({transaction.id}): duplicate id {transaction.id}, "
+                f"every copy is rejected (records {', '.join(map(str, copies))})"
+            )
             continue
-        seen_ids.add(transaction.id)
         transactions.append(transaction)
 
     return transactions, errors

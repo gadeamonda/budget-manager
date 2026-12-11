@@ -190,9 +190,11 @@ levels:
   *Validation rules*). An invalid record is listed with its number, its id and
   the reason; it is never corrected. `Record 1` is the first row after the
   header.
-- **Duplicate ids:** the first record with an id is kept and every later one is
-  reported as `duplicate id`. The program cannot know which one is right, so
-  it does not choose.
+- **Duplicate ids:** if an id appears in more than one record, **every copy**
+  is rejected, not only the later ones, and each message lists all the records
+  that share it. The program cannot know which one is right, so it does not
+  choose. Ids are compared after removing spaces around them, so `T002` and
+  ` T002 ` are the same id.
 
 `tests/fixtures/invalid_transactions.csv` is the sample of invalid cases: a
 duplicate id, impossible dates, negative, zero, empty, `abc` and `inf` amounts,
@@ -203,8 +205,9 @@ uv run budget validate tests/fixtures/invalid_transactions.csv
 ```
 
 ```text
-tests/fixtures/invalid_transactions.csv: 16 record(s), 3 valid, 13 invalid.
-  Record 3 (T002): duplicate id
+tests/fixtures/invalid_transactions.csv: 16 record(s), 2 valid, 14 invalid.
+  Record 2 (T002): duplicate id T002, every copy is rejected (records 2, 3)
+  Record 3 (T002): duplicate id T002, every copy is rejected (records 2, 3)
   Record 4 (T003): date must be a real date in YYYY-MM-DD format, got '2026-13-01'
   Record 5 (T004): date must be a real date in YYYY-MM-DD format, got '2026-02-30'
   Record 6 (T005): amount must be > 0, got -45.0
@@ -310,9 +313,9 @@ A file with invalid records is still analyzed, using only its valid ones:
 uv run budget analyze --file tests/fixtures/invalid_transactions.csv
 ```
 
-This prints 13 `warning: skipped ...` lines and `13 invalid record(s) left out
+This prints 14 `warning: skipped ...` lines and `14 invalid record(s) left out
 of the analysis; tests/fixtures/invalid_transactions.csv was not modified.`,
-then the reports for the 3 valid records.
+then the reports for the 2 valid records.
 
 ### Filtering transactions
 
@@ -478,7 +481,8 @@ budget-manager/
 Version to assess: commit
 [`5556434`](https://github.com/gadeamonda/budget-manager/commit/55564344fd2085fbef792c53000858c5e1074906)
 on `main` (merge of pull request #4), also tagged `practice-2`.
-The only later commit adds this section to the README.
+The tag `practice-2` marks the assessed version; later commits on `main` are
+post-submission changes for the team's final version (see AI_DISCLOSURE.md).
 
 Checked before submitting in a fresh clone of that commit: `uv sync`,
 `uv run pytest` (126 passed), and every `validate` and `analyze` command in

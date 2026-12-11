@@ -30,7 +30,7 @@ cannot leave a half-written file.
   is listed with the reason and excluded from the analysis; the file is not
   modified. Guessing a correction (for example turning `-45` into `45`, or
   `2026-13-01` into some real date) would put invented numbers into the
-  totals. For a repeated id the first record is kept, because the program
+  totals. For a repeated id every copy is rejected, because the program
   cannot know which one is right. See *Cleaning files from outside* for the
   details.
 
@@ -166,10 +166,18 @@ entered. Services are pure functions, which makes them testable without files.
   turned into an error, because there is no way to know which value is the
   extra one. A row with fewer values leaves its last cells empty, and that
   record is reported as invalid.
-- **Duplicate ids keep the first record.** Later records with the same id are
-  reported as `duplicate id`. Neither is "fixed": the program cannot know which
-  one is right. Because import is all or nothing, a file with a duplicate
-  cannot be imported until the user resolves it.
+- **Duplicate ids reject every copy.** If an id is used by more than one
+  record, each of them is reported (`duplicate id T002, every copy is rejected
+  (records 2, 3)`), not only the later ones. The first version kept the first
+  copy, but "first in the file" is not evidence that it is the right one, and
+  keeping it silently put one of two conflicting records into the totals.
+  Ids are compared as `validate_id` cleans them (spaces removed, case kept),
+  and a copy that is invalid for another reason still counts, because its id
+  is still taken. The same `storage.parse_records` checks the data file, so a
+  hand-edited `transactions.json` with a repeated id makes the write commands
+  refuse to save until it is fixed. Because import is all or nothing, a file
+  with a duplicate cannot be imported until the user resolves it. (Policy
+  adapted from the team's other versions: Ritesh, Adam, Isabel and Shafira.)
 
 ## Reports and export
 

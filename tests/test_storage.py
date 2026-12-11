@@ -55,15 +55,49 @@ def test_load_skips_invalid_records_and_reports_them(tmp_path):
     assert "Record 2 (T002): amount must be > 0" in errors[0]
 
 
-def test_load_reports_duplicate_ids(tmp_path):
+def test_load_rejects_every_copy_of_a_duplicate_id(tmp_path):
     path = tmp_path / "transactions.json"
     record = TRANSACTIONS[0].to_dict()
     write_json(path, [record, record])
 
     loaded, errors = load_transactions(path)
 
-    assert len(loaded) == 1
-    assert "duplicate id" in errors[0]
+    assert loaded == []
+    assert errors == [
+        "Record 1 (T001): duplicate id T001, every copy is rejected (records 1, 2)",
+        "Record 2 (T001): duplicate id T001, every copy is rejected (records 1, 2)",
+    ]
+
+
+def test_duplicate_ids_are_compared_without_spaces(tmp_path):
+    path = tmp_path / "transactions.json"
+    first = TRANSACTIONS[1].to_dict()
+    second = {**TRANSACTIONS[1].to_dict(), "id": " T002 ", "amount": 7.0}
+    write_json(path, [TRANSACTIONS[0].to_dict(), first, second])
+
+    loaded, errors = load_transactions(path)
+
+    assert loaded == [TRANSACTIONS[0]]
+    assert errors == [
+        "Record 2 (T002): duplicate id T002, every copy is rejected (records 2, 3)",
+        "Record 3 (T002): duplicate id T002, every copy is rejected (records 2, 3)",
+    ]
+
+
+def test_an_invalid_copy_still_makes_the_id_a_duplicate(tmp_path):
+    # Record 3 is invalid for its amount, but it uses T002 too: the program
+    # cannot know which T002 is right, so record 2 is rejected as well.
+    path = tmp_path / "transactions.json"
+    bad_copy = {**TRANSACTIONS[1].to_dict(), "amount": -1.0}
+    write_json(path, [TRANSACTIONS[0].to_dict(), TRANSACTIONS[1].to_dict(), bad_copy])
+
+    loaded, errors = load_transactions(path)
+
+    assert loaded == [TRANSACTIONS[0]]
+    assert errors == [
+        "Record 2 (T002): duplicate id T002, every copy is rejected (records 2, 3)",
+        "Record 3 (T002): amount must be > 0, got -1.0",
+    ]
 
 
 def test_load_corrupt_json_raises_and_keeps_file(tmp_path):
