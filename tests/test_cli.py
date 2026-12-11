@@ -78,8 +78,9 @@ def test_validate_invalid_file_writes_nothing(monkeypatch, tmp_path, capsys):
     use_tmp_folders(monkeypatch, tmp_path)
     assert cli.main(["validate", str(FIXTURES / "invalid_transactions.csv")]) == 1
     output = capsys.readouterr().out
-    assert "16 record(s), 3 valid, 13 invalid" in output
-    assert "Record 3 (T002): duplicate id" in output
+    assert "16 record(s), 2 valid, 14 invalid" in output
+    assert "Record 2 (T002): duplicate id T002, every copy is rejected (records 2, 3)" in output
+    assert "Record 3 (T002): duplicate id T002, every copy is rejected (records 2, 3)" in output
     assert not (tmp_path / "prod").exists()  # no data file was created
 
 
@@ -101,7 +102,22 @@ def test_import_invalid_file_imports_nothing(tmp_path):
     before = path.read_bytes()
     assert cli.main(["--data", str(path), "import",
                      str(FIXTURES / "invalid_transactions.csv")]) == 1
-    assert path.read_bytes() == before  # all or nothing: not even the 3 valid rows
+    assert path.read_bytes() == before  # all or nothing: not even the 2 valid rows
+
+
+def test_add_refuses_when_the_data_file_has_a_duplicate_id(tmp_path, capsys):
+    path = tmp_path / "mine.json"
+    record = {"id": "T001", "date": "2026-09-01", "kind": "expense",
+              "category": "food", "amount": 5.0, "currency": "EUR"}
+    path.write_text(json.dumps([record, {**record, "amount": 6.0}]), encoding="utf-8")
+    before = path.read_bytes()
+
+    assert cli.main(["--data", str(path), "add", "10", "--category", "food"]) == 1
+
+    err = capsys.readouterr().err
+    assert "Record 1 (T001): duplicate id T001, every copy is rejected (records 1, 2)" in err
+    assert "has 2 invalid record(s)" in err
+    assert path.read_bytes() == before  # saving would have dropped both copies
 
 
 
@@ -154,8 +170,8 @@ def test_analyze_file_skips_invalid_records(monkeypatch, tmp_path, capsys):
     before = path.read_bytes()
     assert cli.main(["analyze", "--file", str(path)]) == 0
     captured = capsys.readouterr()
-    assert "13 invalid record(s) left out of the analysis" in captured.err
-    assert "EUR                  3 2500.00    868.50  1631.50" in captured.out
+    assert "14 invalid record(s) left out of the analysis" in captured.err
+    assert "EUR                  2 2500.00    850.00  1650.00" in captured.out
     assert path.read_bytes() == before
     assert not (tmp_path / "prod").exists()  # the data file was not involved
 

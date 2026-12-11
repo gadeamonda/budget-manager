@@ -49,9 +49,13 @@ def test_invalid_csv_reports_every_bad_row():
 
     transactions, errors = validate_source(path)
 
-    assert [t.id for t in transactions] == ["T001", "T002", "T015"]
-    assert len(errors) == 13
-    assert "Record 3 (T002): duplicate id" in errors
+    assert [t.id for t in transactions] == ["T001", "T015"]
+    assert len(errors) == 14
+    # T002 is in records 2 and 3: both copies are rejected, not only the second.
+    assert errors[:2] == [
+        "Record 2 (T002): duplicate id T002, every copy is rejected (records 2, 3)",
+        "Record 3 (T002): duplicate id T002, every copy is rejected (records 2, 3)",
+    ]
     assert path.read_bytes() == before  # the file was not modified
 
 
