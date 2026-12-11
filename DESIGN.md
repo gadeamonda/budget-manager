@@ -60,6 +60,12 @@ entered. Services are pure functions, which makes them testable without files.
   or an impossible date is rejected, because any correction would be a guess.
 - **Amounts are always positive; `kind` gives the sign.** This avoids two ways
   of writing the same expense (`-18.5` as expense vs `18.5` as expense).
+- **Amounts have at most 2 decimal places.** An amount such as `10.999` is
+  rejected, not rounded: rounding would change the number the user typed, and
+  a third decimal usually means a typing or export mistake. The decimals are
+  counted on the text form with `Decimal(...).normalize()`, so a float loaded
+  from JSON is checked as it is written, and trailing zeros (`10.50`) do not
+  count. (Rule adapted from Ritesh's version; Felipe's has it too.)
 - **Invalid records are skipped and reported when loading.** `list` and
   `summary` keep working with the valid records and show a warning for each
   skipped one.
