@@ -200,3 +200,27 @@ even the 3 valid rows (all or nothing); `analyze --file` analyzes the 3 valid
 rows and warns about the 13 left out. In every case the program never
 corrects a value and never modifies the original file, because a correction
 (turning `-45` into `45`, for example) would be a guess.
+
+## After the submission: team final version (Claude Code)
+
+After Practice 2 was submitted (tag `practice-2`, not moved), the team's
+final version combined this code with the best rules from teammates'
+versions. Claude Code (Claude Opus 5.5) implemented the seven changes below
+from my written specification. Each change was one branch and one pull
+request, with tests and README/DESIGN updates, and I reviewed every PR
+before it was merged.
+
+| PR | Change | Source of the idea |
+| --- | --- | --- |
+| #5 | A duplicated id rejects every copy, not only the later ones | Ritesh, Adam, Isabel, Shafira |
+| #6 | Amounts have at most 2 decimal places | Ritesh (also Felipe) |
+| #7 | The category must fit the kind (`salary` only income, `food` only expense, `other` both) | Ritesh |
+| #8 | CSV column names with spaces are accepted; extra columns are ignored with a notice | Ritesh; Ritesh, Adam, Isabel, Shafira |
+| #9 | `analyze --export` also writes `invalid_rows.csv` with the skipped records | Ritesh |
+| #10 | `analyze --file` starts with the record counts | Ritesh, Adam, Shafira |
+| #11 | `delete ID` with confirmation and an automatic backup | the `undo` command of Ritesh, Adam, Shafira |
+
+Tests went from 126 to 191, all passing on `main` after the last merge.
+The earlier sections describe the submitted version; some numbers in them
+(for example 3 valid and 13 invalid rows in `invalid_transactions.csv`) are
+now 2 and 14, because of the duplicate-id change.
