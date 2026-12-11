@@ -187,7 +187,8 @@ def cmd_summary(args, transactions) -> int:
 
 
 def cmd_import(args, transactions) -> int:
-    imported, errors = validate_source(args.file)
+    imported, errors, notices = validate_source(args.file)
+    print_notices(notices)
     if errors:
         for message in errors:
             print_error(message)
@@ -279,7 +280,8 @@ def cmd_analyze(args, transactions) -> int:
 
 def cmd_analyze_file(args) -> int:
     """analyze --file: the same analysis, on the valid records of a CSV or JSON file."""
-    transactions, errors = validate_source(args.file)
+    transactions, errors, notices = validate_source(args.file)
+    print_notices(notices)
     for message in errors:
         print(f"warning: skipped {message}", file=sys.stderr)
     if errors:
@@ -292,7 +294,8 @@ def cmd_analyze_file(args) -> int:
 
 def cmd_validate(args) -> int:
     """Report on a CSV or JSON file. Reads it only: nothing is written."""
-    transactions, errors = validate_source(args.file)
+    transactions, errors, notices = validate_source(args.file)
+    print_notices(notices)
     total = len(transactions) + len(errors)
     print(f"{args.file}: {total} record(s), {len(transactions)} valid, {len(errors)} invalid.")
     for message in errors:
@@ -359,6 +362,12 @@ def print_notice(message: str) -> None:
     print(message, file=sys.stderr)
 
 
+def print_notices(notices: list[str]) -> None:
+    """Notices from reading a file: what was left out. They are never errors."""
+    for message in notices:
+        print_notice(f"notice: {message}")
+
+
 def ask_initial_import() -> list:
     """Interactive first run: offer to import a file. Return the starting transactions."""
     while True:
@@ -366,10 +375,11 @@ def ask_initial_import() -> list:
         if not answer:
             return []
         try:
-            imported, errors = validate_source(Path(answer).expanduser())
+            imported, errors, notices = validate_source(Path(answer).expanduser())
         except StorageError as error:
             print_error(f"{error}. Try again.")
             continue
+        print_notices(notices)
         if errors:
             for message in errors:
                 print_error(message)
@@ -387,7 +397,8 @@ def prepare_first_run(args) -> None:
     file and print a hint once (they must never wait for an answer).
     """
     if args.demo:
-        imported, errors = validate_source(DEMO_SEED)
+        imported, errors, notices = validate_source(DEMO_SEED)
+        print_notices(notices)
         if errors:
             raise StorageError(f"{DEMO_SEED} has invalid records: {errors[0]}")
         save_transactions(args.data, import_transactions([], imported))
