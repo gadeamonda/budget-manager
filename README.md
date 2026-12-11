@@ -197,9 +197,15 @@ levels:
 
 - **The whole file** is rejected, with one message, when it does not exist, is
   not `.csv` or `.json`, is empty, is not valid JSON or not a JSON list, or
-  when a CSV header does not have exactly the six columns (in any order). A
-  CSV row with more values than columns also rejects the file, because there
-  is no way to know which value is the extra one.
+  when a CSV header is missing one of the six columns or has a column twice.
+  A CSV row with more values than columns also rejects the file, because
+  there is no way to know which value is the extra one.
+- **CSV columns:** the six columns can be in any order, and spaces around a
+  column name are ignored (` amount` is `amount`). Any other column, such as
+  `note` or the unnamed column a trailing comma creates, is dropped with a
+  notice on stderr, for example `notice: ignored column(s): note`. A notice is
+  not an error: the file is still valid, and `import` accepts it. JSON stays
+  strict: a record with an extra field is an invalid record.
 - **Each record** is checked with the same rules as the data file (see
   *Validation rules*). An invalid record is listed with its number, its id and
   the reason; it is never corrected. `Record 1` is the first row after the
@@ -419,7 +425,8 @@ uv run pytest -v
 Tests use temporary folders and never touch `data/prod/` or `data/demo/`. They
 cover validation rules, budget logic, safe saving (including a simulated disk
 failure in the middle of a write), backups, checking CSV and JSON files
-(missing or unexpected columns, rows with too many or too few values, invalid
+(missing, repeated and extra columns, column names with spaces, rows with
+too many or too few values, invalid
 records, duplicate ids, missing and empty files), `validate` and `import`, the
 first run of each mode, and the pandas analysis.
 
@@ -449,8 +456,9 @@ The invalid files used by the tests are in `tests/fixtures/`.
 - **Importing the same file twice duplicates its transactions.** Ids are
   renumbered on import, so the program cannot tell a repeated import from new
   transactions.
-- **A CSV must have exactly the six columns.** An extra column such as `notes`
-  rejects the file; remove it before importing.
+- **Extra CSV columns are dropped, not imported.** A `note` column is
+  reported in a notice and its values are lost; the data file has only the
+  six fields.
 - **A CSV row with too many values rejects the whole file**, and the message
   shows pandas' own description of the line. A row with too few values is
   reported as an invalid record instead.

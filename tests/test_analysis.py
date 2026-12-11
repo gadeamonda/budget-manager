@@ -144,8 +144,9 @@ def test_exported_reports_read_back_with_the_same_values(tmp_path):
 def test_exported_transactions_are_a_valid_source_again(tmp_path):
     df = filter_frame(transactions_to_frame(TRANSACTIONS), category="food")
     export_reports(df, tmp_path, analyzed_file=tmp_path / "data.json")
-    transactions, errors = validate_source(tmp_path / "transactions.csv")
+    transactions, errors, notices = validate_source(tmp_path / "transactions.csv")
     assert errors == []
+    assert notices == []
     assert transactions == [TRANSACTIONS[1], TRANSACTIONS[2], TRANSACTIONS[4]]
 
 

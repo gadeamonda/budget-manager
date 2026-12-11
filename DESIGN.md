@@ -173,10 +173,26 @@ entered. Services are pure functions, which makes them testable without files.
 
 - **A problem that affects every row rejects the file; a problem in one row
   rejects that row.** A CSV has one header for all its rows, so a missing or
-  unexpected column is reported once for the whole file instead of once per
+  repeated column is reported once for the whole file instead of once per
   row. In JSON every object carries its own keys, so a missing or unexpected
   field is a problem of that record only, and the other records can still be
   valid.
+- **CSV headers are read leniently, JSON records strictly.** Spaces around a
+  column name are removed before checking it, and extra columns (a `note`
+  column, or the `Unnamed: N` column pandas creates from a trailing comma) are
+  dropped with a notice, because spreadsheets add them routinely and the six
+  required values are still unambiguous. A repeated column (also after
+  removing spaces) rejects the file, because the program cannot know which
+  one holds the value; the raw header is read separately for this check,
+  because pandas silently renames a repeated `amount` to `amount.1`. JSON
+  records stay strict: an extra field means the record was not written by
+  this program or was edited by hand, so `parse_record` rejects it. (Header
+  spaces adapted from Ritesh's version; ignoring extra columns from Ritesh's,
+  Adam's, Isabel's and Shafira's.)
+- **Notices are not errors.** `validate_source` returns
+  `(transactions, errors, notices)`. A notice describes what was left out of a
+  valid file; it is printed on stderr as `notice: ...`, is never counted as an
+  invalid record, and never makes `import` refuse the file.
 - **pandas reads every CSV value as text** (`dtype=str`, `keep_default_na=False`).
   Otherwise pandas would interpret the values first: an empty amount would
   become `NaN` and `abc` would make the whole column text. Reading text means

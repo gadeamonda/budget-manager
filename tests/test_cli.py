@@ -105,6 +105,37 @@ def test_import_invalid_file_imports_nothing(tmp_path):
     assert path.read_bytes() == before  # all or nothing: not even the 2 valid rows
 
 
+def test_import_file_with_an_extra_column(tmp_path, capsys):
+    source = tmp_path / "notes.csv"
+    source.write_text("id,date,kind,category,amount,currency,note\n"
+                      "T001,2026-09-01,expense,food,5,EUR,lunch\n"
+                      "T002,2026-09-02,expense,transport,3,EUR,bus\n", encoding="utf-8")
+    path = tmp_path / "mine.json"
+
+    assert cli.main(["--data", str(path), "import", str(source)]) == 0
+
+    captured = capsys.readouterr()
+    assert "notice: ignored column(s): note" in captured.err
+    assert "error" not in captured.err  # a notice is not an error
+    assert "Imported 2 transaction(s)" in captured.out
+    assert read_json(path) == [
+        {"id": "T001", "date": "2026-09-01", "kind": "expense",
+         "category": "food", "amount": 5.0, "currency": "EUR"},
+        {"id": "T002", "date": "2026-09-02", "kind": "expense",
+         "category": "transport", "amount": 3.0, "currency": "EUR"},
+    ]
+
+
+def test_validate_counts_no_invalid_record_for_an_extra_column(tmp_path, capsys):
+    source = tmp_path / "notes.csv"
+    source.write_text("id,date,kind,category,amount,currency,note\n"
+                      "T001,2026-09-01,expense,food,5,EUR,lunch\n", encoding="utf-8")
+    assert cli.main(["validate", str(source)]) == 0
+    captured = capsys.readouterr()
+    assert "1 record(s), 1 valid, 0 invalid" in captured.out
+    assert "notice: ignored column(s): note" in captured.err
+
+
 def test_add_salary_without_kind_income_is_rejected(tmp_path, capsys):
     path = tmp_path / "mine.json"
     assert cli.main(["--data", str(path), "add", "2500", "--category", "salary"]) == 2
