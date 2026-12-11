@@ -126,13 +126,26 @@ cleanly.
 | --- | --- | --- |
 | `amount` | Number greater than 0, with at most 2 decimal places (`10.999` is rejected; `10.50` and `10.500` are fine, trailing zeros do not count). The sign comes from `kind`. | Text such as `"18.5"` becomes `18.5` |
 | `kind` | `expense` or `income` | Lowercase, spaces removed |
-| `category` | `salary`, `food`, `transport`, `housing`, `entertainment`, `health`, `other` | Lowercase, spaces removed |
+| `category` | Must fit the `kind`. Income: `salary`, `other`. Expense: `food`, `transport`, `housing`, `entertainment`, `health`, `other` | Lowercase, spaces removed |
 | `currency` | `EUR` and `USD` | Uppercase, spaces removed |
 | `date` | A real date in exactly `YYYY-MM-DD` format | Spaces removed |
 | `id` | `T` followed by digits, generated automatically | Not changed |
 
 Input is normalized, never corrected: `" Food "` is accepted as `food`, but a
 negative amount or `2026-13-01` is rejected with a message explaining why.
+
+The category is checked against the kind, so `kind` is not optional for income:
+
+```bash
+uv run budget add 2500 --category salary
+```
+
+```text
+error: category 'salary' is not an expense category; use one of: entertainment, food, health, housing, other, transport
+```
+
+`uv run budget add 2500 --category salary --kind income` is accepted. `other`
+fits both kinds.
 
 ## Data format
 
@@ -429,8 +442,6 @@ The invalid files used by the tests are in `tests/fixtures/`.
   which is enough for a personal budget but not for accounting.
 - **Only the first error of each record is reported.** A record with two
   problems shows the second one after the first is fixed.
-- **Category and kind are not cross-checked.** `salary` recorded as an
-  expense is accepted; remember `--kind income` for income.
 - **Future dates are accepted**, so planned transactions can be recorded.
 - **No edit or delete command.** Corrections are made by editing the JSON file;
   invalid edits are caught on the next load.

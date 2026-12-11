@@ -10,6 +10,7 @@ from budget_manager.models import DEFAULT_CURRENCY, Transaction
 from budget_manager.validation import (
     validate_amount,
     validate_category,
+    validate_category_for_kind,
     validate_currency,
     validate_date,
     validate_kind,
@@ -49,6 +50,7 @@ def add_transaction(
         amount=validate_amount(amount),
         currency=validate_currency(currency),
     )
+    validate_category_for_kind(new.category, new.kind)
     return transactions + [new]
 
 def import_transactions(

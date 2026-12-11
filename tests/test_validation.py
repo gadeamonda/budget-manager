@@ -8,6 +8,7 @@ from budget_manager.validation import (
     parse_record,
     validate_amount,
     validate_category,
+    validate_category_for_kind,
     validate_currency,
     validate_date,
     validate_id,
@@ -83,6 +84,53 @@ def test_category_rejects_unknown():
 def test_category_rejects_non_text():
     with pytest.raises(ValueError, match="must be text"):
         validate_category(5)
+
+
+# ---------- category against kind ----------
+
+EXPENSE_LIST = "entertainment, food, health, housing, other, transport"
+
+
+def test_salary_is_not_an_expense_category():
+    with pytest.raises(ValueError) as error:
+        validate_category_for_kind("salary", "expense")
+    assert str(error.value) == (
+        f"category 'salary' is not an expense category; use one of: {EXPENSE_LIST}"
+    )
+
+
+def test_food_is_not_an_income_category():
+    with pytest.raises(ValueError) as error:
+        validate_category_for_kind("food", "income")
+    assert str(error.value) == (
+        "category 'food' is not an income category; use one of: other, salary"
+    )
+
+
+@pytest.mark.parametrize("kind", ["income", "expense"])
+def test_other_fits_both_kinds(kind):
+    # Boundary: the only category in both lists.
+    assert validate_category_for_kind("other", kind) == "other"
+
+
+def test_parse_record_rejects_category_of_the_other_kind():
+    record = {**VALID_RECORD, "id": "T003", "category": "salary"}
+    with pytest.raises(
+        ValueError,
+        match=r"Record 3 \(T003\): category 'salary' is not an expense category",
+    ):
+        parse_record(record, 3)
+
+
+def test_parse_record_checks_the_cleaned_values():
+    # " Salary " and "INCOME" are normalized first, then they match.
+    record = {**VALID_RECORD, "category": " Salary ", "kind": "INCOME"}
+    assert parse_record(record, 1).category == "salary"
+
+
+def test_parse_record_accepts_other_as_income():
+    record = {**VALID_RECORD, "category": "other", "kind": "income"}
+    assert parse_record(record, 1).kind == "income"
 
 
 def test_currency_is_uppercased():

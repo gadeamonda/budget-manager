@@ -9,7 +9,15 @@ import math
 from datetime import date
 from decimal import Decimal
 
-from budget_manager.models import CATEGORIES, CURRENCIES, FIELDS, KINDS, Transaction
+from budget_manager.models import (
+    CATEGORIES,
+    CURRENCIES,
+    EXPENSE_CATEGORIES,
+    FIELDS,
+    INCOME_CATEGORIES,
+    KINDS,
+    Transaction,
+)
 
 def _format_allowed(values: set) -> str:
     """Return the allowed values as sorted, comma-separated text."""
@@ -97,6 +105,22 @@ def validate_category(value) -> str:
 
     # 4. Return the clean value
     return cleaned
+
+
+def validate_category_for_kind(category: str, kind: str) -> str:
+    """Return the category if it belongs to the kind.
+
+    Receives values already cleaned by validate_category and validate_kind.
+    "salary" is only income, "food" only expense, "other" fits both.
+    Example message: "category 'salary' is not an expense category; use one of: ..."
+    """
+    allowed = INCOME_CATEGORIES if kind == "income" else EXPENSE_CATEGORIES
+    if category not in allowed:
+        raise ValueError(
+            f"category {category!r} is not an {kind} category; "
+            f"use one of: {_format_allowed(allowed)}"
+        )
+    return category
 
 
 def validate_currency(value) -> str:
@@ -214,10 +238,11 @@ def parse_record(record, index: int) -> Transaction:
     if extra:
         raise ValueError(f"{prefix}: unexpected field(s): {', '.join(extra)}")
 
-    # 3. Content: each field through its validator. The first error stops
-    # the record and comes back with the prefix in front.
+    # 3. Content: each field through its validator, then the category
+    # against the kind. The first error stops the record and comes back
+    # with the prefix in front.
     try:
-        return Transaction(
+        transaction = Transaction(
             id=validate_id(record["id"]),
             date=validate_date(record["date"]),
             kind=validate_kind(record["kind"]),
@@ -225,6 +250,8 @@ def parse_record(record, index: int) -> Transaction:
             amount=validate_amount(record["amount"]),
             currency=validate_currency(record["currency"]),
         )
+        validate_category_for_kind(transaction.category, transaction.kind)
     except ValueError as error:
         raise ValueError(f"{prefix}: {error}") from None
+    return transaction
 
