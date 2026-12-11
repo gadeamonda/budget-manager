@@ -569,3 +569,15 @@ post-submission changes for the team's final version (see AI_DISCLOSURE.md).
 Checked before submitting in a fresh clone of that commit: `uv sync`,
 `uv run pytest` (126 passed), and every `validate` and `analyze` command in
 this README.
+
+## Final version (team presentation)
+
+The version the team presents is tagged `final-version`
+(commit [`0b7cdbf`](https://github.com/gadeamonda/budget-manager/commit/0b7cdbfe02ed0eec7459bef0028e5a4fd4538056)).
+It keeps this project as the base and adds rules taken from the other team
+members' versions, one pull request each (#5 to #11): every copy of a
+duplicated id is rejected, amounts have at most 2 decimals, the category must
+fit the kind, CSV headers with spaces are read and extra columns are ignored
+with a notice, `--export` also writes `invalid_rows.csv`, `analyze --file`
+starts with the record counts, and `delete ID` removes a transaction after
+confirmation and a backup. `uv run pytest`: 191 passed.
