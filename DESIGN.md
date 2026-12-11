@@ -55,6 +55,20 @@ entered. Services are pure functions, which makes them testable without files.
 - **Unknown categories are rejected, not mapped to `other`.** Cleaner data at
   the cost of more friction when entering a transaction; the error message lists
   the allowed categories so the user can correct it.
+- **The category must fit the kind.** Income categories are `salary` and
+  `other`; expense categories are `food`, `transport`, `housing`,
+  `entertainment`, `health` and `other` (`models.INCOME_CATEGORIES`,
+  `EXPENSE_CATEGORIES`; `CATEGORIES` is their union). Practice 1 deliberately
+  did not cross-check them and listed it as a known limitation, to keep each
+  field's rule independent. The most common mistake that allowed was
+  `add 2500 --category salary` without `--kind income`: kind defaults to
+  `expense`, so a salary silently became an expense and the balance was wrong
+  by twice its amount. `validation.validate_category_for_kind` runs after the
+  field validators in both wrappers, `parse_record` and
+  `services.add_transaction`, so `add`, `interactive`, `import`,
+  `analyze --file` and loading the data file all apply it. `other` belongs to
+  both lists, for income or expenses that fit no category. (Rule adapted from
+  Ritesh's version.)
 - **Input is normalized, never corrected.** `" Food "` becomes `food` and `eur`
   becomes `EUR`, because there is only one possible meaning. A negative amount
   or an impossible date is rejected, because any correction would be a guess.

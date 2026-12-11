@@ -105,6 +105,13 @@ def test_import_invalid_file_imports_nothing(tmp_path):
     assert path.read_bytes() == before  # all or nothing: not even the 2 valid rows
 
 
+def test_add_salary_without_kind_income_is_rejected(tmp_path, capsys):
+    path = tmp_path / "mine.json"
+    assert cli.main(["--data", str(path), "add", "2500", "--category", "salary"]) == 2
+    assert "category 'salary' is not an expense category" in capsys.readouterr().err
+    assert not path.exists()  # nothing was saved
+
+
 def test_add_refuses_when_the_data_file_has_a_duplicate_id(tmp_path, capsys):
     path = tmp_path / "mine.json"
     record = {"id": "T001", "date": "2026-09-01", "kind": "expense",

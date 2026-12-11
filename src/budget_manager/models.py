@@ -5,8 +5,9 @@ print anything, or check the rules: validation.py does that.
 """
 
 KINDS = {"income", "expense"}
-CATEGORIES = {
-    "salary",
+# Each kind has its own categories; "other" fits both.
+INCOME_CATEGORIES = {"salary", "other"}
+EXPENSE_CATEGORIES = {
     "food",
     "transport",
     "housing",
@@ -14,6 +15,9 @@ CATEGORIES = {
     "health",
     "other",
 }
+# Every known category, whatever the kind (used by validate_category and
+# by analyze --category).
+CATEGORIES = INCOME_CATEGORIES | EXPENSE_CATEGORIES
 CURRENCIES = {"EUR", "USD"}
 DEFAULT_CURRENCY = "EUR"
 
@@ -40,7 +44,7 @@ class Transaction:
         self.id = id              # "T001"
         self.date = date          # ISO text "YYYY-MM-DD"
         self.kind = kind          # one of KINDS
-        self.category = category  # one of CATEGORIES
+        self.category = category  # one of the categories of its kind
         self.amount = amount      # always > 0; the sign comes from kind
         self.currency = currency  # one of CURRENCIES
 

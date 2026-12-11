@@ -85,6 +85,24 @@ def test_add_rejects_more_than_two_decimals_and_keeps_list():
     assert len(original) == 1
 
 
+def test_add_rejects_salary_as_expense():
+    with pytest.raises(ValueError, match="category 'salary' is not an expense category"):
+        add_transaction([], 2500, "salary", date_text="2026-09-01")  # kind defaults to expense
+
+
+def test_add_rejects_food_as_income():
+    original = [make("T001", "2026-09-01", "expense", "food", 5.0)]
+    with pytest.raises(ValueError, match="category 'food' is not an income category"):
+        add_transaction(original, 10, "food", kind="income", date_text="2026-09-02")
+    assert len(original) == 1
+
+
+@pytest.mark.parametrize("kind", ["income", "expense"])
+def test_add_accepts_other_for_both_kinds(kind):
+    result = add_transaction([], 10, "other", kind=kind, date_text="2026-09-01")
+    assert result[0].kind == kind
+
+
 # ---------- filter_by_month ----------
 
 def test_filter_by_month_keeps_only_that_month():
