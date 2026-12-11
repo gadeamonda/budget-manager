@@ -245,6 +245,33 @@ def test_analyze_exports_the_filtered_reports(monkeypatch, tmp_path, capsys):
     ]
 
 
+def test_analyze_file_exports_the_skipped_records(tmp_path):
+    out = tmp_path / "reports"
+    path = FIXTURES / "invalid_transactions.csv"
+    assert cli.main(["analyze", "--file", str(path), "--export", str(out)]) == 0
+    lines = (out / "invalid_rows.csv").read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "record,id,reason"
+    assert len(lines) == 1 + 14
+    assert lines[1] == '2,T002,"duplicate id T002, every copy is rejected (records 2, 3)"'
+    assert lines[6] == '7,T006,"amount must be > 0, got 0.0"'
+
+
+def test_analyze_data_file_exports_its_skipped_records(tmp_path):
+    data = tmp_path / "mine.json"
+    good = {"id": "T001", "date": "2026-09-01", "kind": "expense",
+            "category": "food", "amount": 5.0, "currency": "EUR"}
+    bad = {**good, "id": "T002", "amount": -1.0}
+    data.write_text(json.dumps([good, bad]), encoding="utf-8")
+    out = tmp_path / "reports"
+
+    assert cli.main(["--data", str(data), "analyze", "--export", str(out)]) == 0
+
+    assert (out / "invalid_rows.csv").read_text(encoding="utf-8").splitlines() == [
+        "record,id,reason",
+        '2,T002,"amount must be > 0, got -1.0"',  # quoted: the reason has a comma
+    ]
+
+
 def test_analyze_export_refuses_to_overwrite_the_analyzed_file(tmp_path, capsys):
     analyzed = tmp_path / "transactions.csv"
     analyzed.write_bytes(cli.DEMO_SEED.read_bytes())

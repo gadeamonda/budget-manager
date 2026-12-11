@@ -8,8 +8,10 @@ from budget_manager.analysis import (
     category_ranking,
     export_reports,
     filter_frame,
+    invalid_rows,
     monthly_summary,
     overview,
+    split_error_message,
     transactions_to_frame,
 )
 from budget_manager.models import Transaction
@@ -112,10 +114,12 @@ def test_frame_of_no_transactions_is_empty():
 
 def test_export_writes_every_report_with_named_columns(tmp_path):
     df = transactions_to_frame(TRANSACTIONS)
-    paths = export_reports(df, tmp_path / "reports", analyzed_file=tmp_path / "data.json")
+    paths = export_reports(df, tmp_path / "reports", analyzed_file=tmp_path / "data.json",
+                           errors=[])
 
     assert [path.name for path in paths] == [
         "overview.csv", "monthly_summary.csv", "category_ranking.csv", "transactions.csv",
+        "invalid_rows.csv",
     ]
     monthly = pd.read_csv(tmp_path / "reports" / "monthly_summary.csv")
     assert list(monthly.columns) == ["currency", "month", "income", "expenses", "balance"]
@@ -125,7 +129,7 @@ def test_export_writes_every_report_with_named_columns(tmp_path):
 
 def test_exported_reports_read_back_with_the_same_values(tmp_path):
     df = transactions_to_frame(TRANSACTIONS)
-    export_reports(df, tmp_path, analyzed_file=tmp_path / "data.json")
+    export_reports(df, tmp_path, analyzed_file=tmp_path / "data.json", errors=[])
 
     monthly = pd.read_csv(tmp_path / "monthly_summary.csv", dtype={"month": str})
     assert monthly.to_dict("records") == [
@@ -143,7 +147,7 @@ def test_exported_reports_read_back_with_the_same_values(tmp_path):
 
 def test_exported_transactions_are_a_valid_source_again(tmp_path):
     df = filter_frame(transactions_to_frame(TRANSACTIONS), category="food")
-    export_reports(df, tmp_path, analyzed_file=tmp_path / "data.json")
+    export_reports(df, tmp_path, analyzed_file=tmp_path / "data.json", errors=[])
     transactions, errors, notices = validate_source(tmp_path / "transactions.csv")
     assert errors == []
     assert notices == []
@@ -156,7 +160,70 @@ def test_export_never_overwrites_the_analyzed_file(tmp_path):
     df = transactions_to_frame(TRANSACTIONS)
 
     with pytest.raises(ValueError, match="would overwrite"):
-        export_reports(df, tmp_path, analyzed_file=analyzed)
+        export_reports(df, tmp_path, analyzed_file=analyzed, errors=[])
 
     assert analyzed.read_text(encoding="utf-8") == "the original data"
     assert not (tmp_path / "overview.csv").exists()  # nothing was written
+
+
+def test_export_never_overwrites_an_analyzed_file_named_invalid_rows(tmp_path):
+    analyzed = tmp_path / "invalid_rows.csv"
+    analyzed.write_text("the original data", encoding="utf-8")
+    df = transactions_to_frame(TRANSACTIONS)
+
+    with pytest.raises(ValueError, match="would overwrite"):
+        export_reports(df, tmp_path, analyzed_file=analyzed, errors=[])
+
+    assert analyzed.read_text(encoding="utf-8") == "the original data"
+    assert not (tmp_path / "overview.csv").exists()
+
+
+ERRORS = [
+    "Record 2 (T002): duplicate id T002, every copy is rejected (records 2, 3)",
+    "Record 5 (T005): amount must be > 0, got -45.0",
+    "Record 9 (?): missing field(s): id",
+    "Record 10: must be an object with fields, got 'T010'",
+]
+
+
+def test_exported_invalid_rows_read_back(tmp_path):
+    df = transactions_to_frame(TRANSACTIONS)
+    export_reports(df, tmp_path, analyzed_file=tmp_path / "data.json", errors=ERRORS)
+
+    rows = pd.read_csv(tmp_path / "invalid_rows.csv", dtype=str, keep_default_na=False)
+    assert rows.to_dict("records") == [
+        {"record": "2", "id": "T002",
+         "reason": "duplicate id T002, every copy is rejected (records 2, 3)"},
+        {"record": "5", "id": "T005", "reason": "amount must be > 0, got -45.0"},
+        {"record": "9", "id": "?", "reason": "missing field(s): id"},
+        {"record": "10", "id": "", "reason": "must be an object with fields, got 'T010'"},
+    ]
+
+
+def test_invalid_rows_without_errors_is_header_only(tmp_path):
+    # Boundary: written even with nothing skipped, so every export has the same files.
+    df = transactions_to_frame(TRANSACTIONS)
+    export_reports(df, tmp_path, analyzed_file=tmp_path / "data.json", errors=[])
+    assert (tmp_path / "invalid_rows.csv").read_text(encoding="utf-8") == "record,id,reason\n"
+
+
+# ---------- split_error_message ----------
+
+@pytest.mark.parametrize("message, expected", [
+    ("Record 4 (T004): amount must be > 0, got -12.0",
+     (4, "T004", "amount must be > 0, got -12.0")),
+    # The reason may itself contain "): " and parentheses.
+    ("Record 2 (T002): duplicate id T002, every copy is rejected (records 2, 3)",
+     (2, "T002", "duplicate id T002, every copy is rejected (records 2, 3)")),
+    ("Record 10: must be an object with fields, got 'T010'",
+     (10, "", "must be an object with fields, got 'T010'")),
+    ("something else", ("", "", "something else")),
+])
+def test_split_error_message(message, expected):
+    assert split_error_message(message) == expected
+
+
+def test_invalid_rows_table_is_indexed_by_record():
+    table = invalid_rows(ERRORS[:2])
+    assert list(table.index) == [2, 5]
+    assert list(table["id"]) == ["T002", "T005"]

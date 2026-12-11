@@ -234,12 +234,22 @@ entered. Services are pure functions, which makes them testable without files.
   still gets both (`reindex` with 0). The balance is income minus expenses of
   the same group.
 - **Exported files use the DataFrame index as their first columns**
-  (`currency`, `month`, `category`, `id`), so every column has a name without
-  renaming anything.
+  (`currency`, `month`, `category`, `id`, `record`), so every column has a
+  name without renaming anything.
+- **The skipped records are exported too, as `invalid_rows.csv`.** The screen
+  shows them as warnings, but a warning is gone once the terminal is closed,
+  and the exported reports alone do not say that some records were left out.
+  `cmd_analyze` passes the same error messages it printed to
+  `export_reports`, and `analysis.split_error_message` turns each
+  `Record N (ID): reason` into a row, so there is still one source of truth
+  for the messages. The file is written even when nothing was skipped
+  (header only): an export is always the same five files, and an empty
+  `invalid_rows.csv` positively says "nothing was left out". (Adapted from
+  Ritesh's version.)
 - **The exported `transactions.csv` uses the input format.** It can be checked
   with `validate`, imported, or analyzed again with `--file`; a test exports
   it and validates it back.
-- **The analyzed file is never overwritten.** All four target paths are
+- **The analyzed file is never overwritten.** All five target paths are
   compared with the analyzed file (after `resolve()`) before anything is
   written; a match stops the export with exit 2 and writes nothing. Earlier
   reports with the same names are replaced, because they can be generated
