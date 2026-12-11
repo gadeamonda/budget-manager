@@ -37,6 +37,29 @@ def test_amount_rejects_non_numbers(bad):
         validate_amount(bad)
 
 
+@pytest.mark.parametrize("good, expected", [
+    (10.99, 10.99),
+    (10.9, 10.9),
+    (10, 10.0),
+    ("10.50", 10.5),    # a trailing zero is not a decimal place
+    ("10.500", 10.5),   # boundary: still 1 decimal place after normalizing
+    (0.01, 0.01),       # boundary: the smallest amount, one cent
+])
+def test_amount_accepts_up_to_two_decimals(good, expected):
+    assert validate_amount(good) == expected
+
+
+@pytest.mark.parametrize("bad, shown", [
+    (10.999, "'10.999'"),   # a float, as loaded from JSON
+    ("10.999", "'10.999'"),
+    ("0.001", "'0.001'"),   # boundary: 3 decimals, even below one cent
+])
+def test_amount_rejects_more_than_two_decimals(bad, shown):
+    with pytest.raises(ValueError) as error:
+        validate_amount(bad)
+    assert str(error.value) == f"amount must have at most 2 decimal places, got {shown}"
+
+
 # ---------- kind, category, currency ----------
 
 def test_kind_is_normalized():
@@ -135,6 +158,15 @@ def test_parse_record_adds_position_and_id_to_errors():
     record = {**VALID_RECORD, "id": "T004", "amount": -12.0}
     with pytest.raises(ValueError, match=r"Record 4 \(T004\): amount must be > 0"):
         parse_record(record, 4)
+
+
+def test_parse_record_rejects_three_decimals_from_json():
+    record = {**VALID_RECORD, "id": "T002", "amount": 18.505}
+    with pytest.raises(
+        ValueError,
+        match=r"Record 2 \(T002\): amount must have at most 2 decimal places, got '18.505'",
+    ):
+        parse_record(record, 2)
 
 
 def test_parse_record_reports_missing_field():

@@ -7,6 +7,7 @@ can act on. Nothing here fixes ambiguous data silently.
 
 import math
 from datetime import date
+from decimal import Decimal
 
 from budget_manager.models import CATEGORIES, CURRENCIES, FIELDS, KINDS, Transaction
 
@@ -16,10 +17,10 @@ def _format_allowed(values: set) -> str:
 
 
 def validate_amount(value) -> float:
-    """Return the amount as a float > 0.
+    """Return the amount as a float > 0 with at most 2 decimal places.
 
     Accepts int, float, or text such as "18.5" (input() and argparse give text).
-    Rejects: bool, text that is not a number, 0, negatives.
+    Rejects: bool, text that is not a number, 0, negatives, more than 2 decimals.
     Example message: "amount must be > 0, got -5"
     """
 
@@ -44,6 +45,13 @@ def validate_amount(value) -> float:
         raise ValueError(f"amount must be a finite number, got {value!r}")
     if amount <= 0:
         raise ValueError(f"amount must be > 0, got {amount}")
+
+    # At most 2 decimal places (cents). Counted on the text form, so a float
+    # from JSON is checked as written (10.999, not its binary value), and
+    # normalize() drops trailing zeros: "10.50" and "10.500" have 1 decimal.
+    text = str(value).strip()
+    if -Decimal(text).normalize().as_tuple().exponent > 2:
+        raise ValueError(f"amount must have at most 2 decimal places, got {text!r}")
 
     # 4. Return the clean value.
     return amount

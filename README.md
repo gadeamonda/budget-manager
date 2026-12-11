@@ -5,8 +5,9 @@ store them in a local JSON file, get summary reports (total expenses, remaining
 balance and a breakdown by category), check and import existing data from CSV
 or JSON, and analyze it month by month with pandas.
 
-Every input is validated before it is saved: amounts must be positive, categories
-and currencies must come from an allowed list, and dates must be real ISO dates.
+Every input is validated before it is saved: amounts must be positive with at
+most 2 decimals, categories and currencies must come from an allowed list, and
+dates must be real ISO dates.
 Invalid records are reported with a clear message instead of being silently
 accepted or "fixed". A corrupted data file stops the program without touching
 your data.
@@ -123,7 +124,7 @@ cleanly.
 
 | Field | Rule | Normalized |
 | --- | --- | --- |
-| `amount` | Number greater than 0. The sign comes from `kind`. | Text such as `"18.5"` becomes `18.5` |
+| `amount` | Number greater than 0, with at most 2 decimal places (`10.999` is rejected; `10.50` and `10.500` are fine, trailing zeros do not count). The sign comes from `kind`. | Text such as `"18.5"` becomes `18.5` |
 | `kind` | `expense` or `income` | Lowercase, spaces removed |
 | `category` | `salary`, `food`, `transport`, `housing`, `entertainment`, `health`, `other` | Lowercase, spaces removed |
 | `currency` | `EUR` and `USD` | Uppercase, spaces removed |

@@ -78,6 +78,13 @@ def test_add_invalid_value_raises_and_keeps_list():
     assert len(original) == 1
 
 
+def test_add_rejects_more_than_two_decimals_and_keeps_list():
+    original = [make("T001", "2026-09-01", "expense", "food", 5.0)]
+    with pytest.raises(ValueError, match="at most 2 decimal places, got '18.555'"):
+        add_transaction(original, "18.555", "food")
+    assert len(original) == 1
+
+
 # ---------- filter_by_month ----------
 
 def test_filter_by_month_keeps_only_that_month():
