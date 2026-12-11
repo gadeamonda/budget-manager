@@ -21,7 +21,9 @@ cannot leave a half-written file.
   every report is built from `analysis.transactions_to_frame`. The data file
   and an outside file therefore become the same `list[Transaction]` before
   pandas sees them, so `analyze` and `analyze --file` produce exactly the same
-  reports (a test compares both outputs). The alternative allowed by the
+  reports (a test compares both outputs; `analyze --file` only adds a first
+  line with the file's record counts, valid and invalid, because an outside
+  file may have rows that were left out). The alternative allowed by the
   practice, exporting the JSON to a CSV and reading that CSV, was the first
   version and was replaced; see *Data flow*.
 - **Cleaning decision: invalid records are reported and left out, never

@@ -297,6 +297,7 @@ uv run budget analyze --file data/demo/sample_transactions.csv
 ```
 
 ```text
+data/demo/sample_transactions.csv: 27 record(s), 27 valid, 0 invalid
 Analysis of data/demo/sample_transactions.csv (all transactions)
 
 Overview
@@ -333,9 +334,16 @@ A file with invalid records is still analyzed, using only its valid ones:
 uv run budget analyze --file tests/fixtures/invalid_transactions.csv
 ```
 
-This prints 14 `warning: skipped ...` lines and `14 invalid record(s) left out
-of the analysis; tests/fixtures/invalid_transactions.csv was not modified.`,
-then the reports for the 2 valid records.
+It starts with the counts, the same ones `validate` gives:
+
+```text
+tests/fixtures/invalid_transactions.csv: 16 record(s), 2 valid, 14 invalid
+```
+
+Then it prints 14 `warning: skipped ...` lines and `14 invalid record(s) left
+out of the analysis; tests/fixtures/invalid_transactions.csv was not
+modified.` on stderr, and the reports for the 2 valid records. The counts are
+for the whole file, before `--month` or `--category` are applied.
 
 ### Filtering transactions
 
@@ -346,6 +354,7 @@ uv run budget analyze --file data/demo/sample_transactions.csv --month 2026-10 -
 ```
 
 ```text
+data/demo/sample_transactions.csv: 27 record(s), 27 valid, 0 invalid
 Analysis of data/demo/sample_transactions.csv (month 2026-10, category food)
 
 Overview
