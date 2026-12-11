@@ -214,12 +214,32 @@ def test_analyze_file_skips_invalid_records(monkeypatch, tmp_path, capsys):
     assert not (tmp_path / "prod").exists()  # the data file was not involved
 
 
+def test_analyze_file_starts_with_the_record_counts(monkeypatch, tmp_path, capsys):
+    use_tmp_folders(monkeypatch, tmp_path)
+    path = FIXTURES / "invalid_transactions.csv"
+    assert cli.main(["analyze", "--file", str(path)]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.splitlines()[0] == f"{path}: 16 record(s), 2 valid, 14 invalid"
+    # The existing line is still there.
+    assert f"14 invalid record(s) left out of the analysis; {path} was not modified." in captured.err
+
+
+def test_analyze_file_counts_a_file_with_no_invalid_records(monkeypatch, tmp_path, capsys):
+    # Boundary: 0 invalid, and no "left out of the analysis" line.
+    use_tmp_folders(monkeypatch, tmp_path)
+    assert cli.main(["analyze", "--file", str(cli.DEMO_SEED)]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.splitlines()[0] == f"{cli.DEMO_SEED}: 27 record(s), 27 valid, 0 invalid"
+    assert "left out of the analysis" not in captured.err
+
+
 def test_analyze_file_and_data_give_the_same_report(monkeypatch, tmp_path, capsys):
     use_tmp_folders(monkeypatch, tmp_path)
     cli.main(["--demo", "analyze"])
     from_data = capsys.readouterr().out.split("\n", 1)[1]  # without the "Analysis of" line
     cli.main(["analyze", "--file", str(cli.DEMO_SEED)])
-    from_file = capsys.readouterr().out.split("\n", 1)[1]
+    # without the count line and the "Analysis of" line
+    from_file = capsys.readouterr().out.split("\n", 2)[2]
     assert from_file == from_data
 
 

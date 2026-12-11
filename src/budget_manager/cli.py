@@ -284,6 +284,8 @@ def cmd_analyze(args, transactions, errors) -> int:
 def cmd_analyze_file(args) -> int:
     """analyze --file: the same analysis, on the valid records of a CSV or JSON file."""
     transactions, errors, notices = validate_source(args.file)
+    total = len(transactions) + len(errors)
+    print(f"{args.file}: {total} record(s), {len(transactions)} valid, {len(errors)} invalid")
     print_notices(notices)
     for message in errors:
         print(f"warning: skipped {message}", file=sys.stderr)
