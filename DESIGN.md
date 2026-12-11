@@ -103,7 +103,22 @@ entered. Services are pure functions, which makes them testable without files.
   month with `startswith`. The cost is that the type itself does not guarantee
   a valid date; only creating transactions through validation does.
 - **Ids are generated as the highest existing number + 1**, not the count of
-  transactions, so deleting a record can never produce a duplicate id.
+  transactions, so deleting a record can never produce a duplicate id. The
+  cost is that deleting the highest id lets the next `add` reuse it, so an id
+  in an old export may later name a different transaction; never reusing ids
+  would need a stored counter, and was left out.
+- **Delete by id, not undo.** The other team versions have an `undo` that
+  removes the last record. Undo cannot fix an older mistake, and after an
+  import it would remove only one of the imported rows. `delete ID` can fix
+  any transaction, and with no edit command it is also how a transaction is
+  corrected (delete, then add again). `services.remove_transaction` returns a
+  new list, like `add_transaction`. Every delete first copies the data file
+  to `backups/deletes/` with `storage.backup` and an explicit destination, so
+  a deleted transaction can always be recovered by hand; that folder is
+  separate so the rotation of `budget backup` never removes these copies,
+  and the name has microseconds so two deletes never collide. If the copy
+  fails, nothing is deleted. (Idea from the undo command in Ritesh's, Adam's
+  and Shafira's versions.)
 - **Validation lives outside the class.** `Transaction` does not validate in
   `__init__`, because `validation.py` imports `models.py` to build transactions
   and the reverse import would be circular. The rule is enforced by design:

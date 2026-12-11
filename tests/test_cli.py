@@ -6,6 +6,8 @@ never touch data/prod/ or data/demo/. capsys captures what the program prints.
 
 import json
 
+import pytest
+
 from budget_manager import cli
 
 
@@ -307,3 +309,165 @@ def test_analyze_export_with_nothing_to_analyze(monkeypatch, tmp_path, capsys):
     assert cli.main(["--demo", "analyze", "--month", "2025-01", "--export", str(out)]) == 0
     assert "Nothing was exported." in capsys.readouterr().out
     assert not out.exists()
+
+
+# ---------- delete ----------
+
+def store_with_three(tmp_path):
+    """A data file with T001-T003 and an empty backups folder in tmp_path."""
+    path = tmp_path / "mine.json"
+    for amount in ["10", "20", "30"]:
+        cli.main(["--data", str(path), "add", amount, "--category", "food",
+                  "--date", "2026-12-11"])
+    return path
+
+
+def use_tmp_backups(monkeypatch, tmp_path):
+    monkeypatch.setattr(cli, "DEFAULT_BACKUPS", tmp_path / "backups")
+    return tmp_path / "backups" / "deletes"
+
+
+def test_delete_with_yes_removes_the_transaction(monkeypatch, tmp_path, capsys):
+    deletes = use_tmp_backups(monkeypatch, tmp_path)
+    path = store_with_three(tmp_path)
+    capsys.readouterr()
+
+    assert cli.main(["--data", str(path), "delete", "T002", "--yes"]) == 0
+
+    assert [r["id"] for r in read_json(path)] == ["T001", "T003"]
+    out = capsys.readouterr().out
+    assert out.startswith("Deleted T002 (backup: ")
+    assert len(list(deletes.iterdir())) == 1
+
+
+def test_delete_keeps_a_backup_with_the_deleted_transaction(monkeypatch, tmp_path):
+    deletes = use_tmp_backups(monkeypatch, tmp_path)
+    path = store_with_three(tmp_path)
+    before = path.read_bytes()
+
+    cli.main(["--data", str(path), "delete", "T002", "--yes"])
+
+    [copy] = list(deletes.iterdir())
+    assert copy.name.startswith("mine-") and copy.suffix == ".json"
+    assert copy.read_bytes() == before  # the file as it was before the delete
+    assert {"id": "T002", "date": "2026-12-11", "kind": "expense", "category": "food",
+            "amount": 20.0, "currency": "EUR"} in read_json(copy)
+
+
+def test_two_deletes_in_a_row_get_two_backups(monkeypatch, tmp_path):
+    deletes = use_tmp_backups(monkeypatch, tmp_path)
+    path = store_with_three(tmp_path)
+    cli.main(["--data", str(path), "delete", "T001", "--yes"])
+    cli.main(["--data", str(path), "delete", "T002", "--yes"])
+    assert len(list(deletes.iterdir())) == 2
+
+
+def test_delete_missing_id_exits_2_and_keeps_the_store(monkeypatch, tmp_path, capsys):
+    deletes = use_tmp_backups(monkeypatch, tmp_path)
+    path = store_with_three(tmp_path)
+    before = path.read_bytes()
+    capsys.readouterr()
+
+    assert cli.main(["--data", str(path), "delete", "T999", "--yes"]) == 2
+
+    assert "no transaction with id T999; nothing was deleted" in capsys.readouterr().err
+    assert path.read_bytes() == before
+    assert not deletes.exists()  # no backup either
+
+
+def test_delete_invalid_id_format_exits_2(monkeypatch, tmp_path, capsys):
+    use_tmp_backups(monkeypatch, tmp_path)
+    path = store_with_three(tmp_path)
+    before = path.read_bytes()
+    capsys.readouterr()
+
+    assert cli.main(["--data", str(path), "delete", "t002", "--yes"]) == 2
+
+    assert "id must be 'T' followed by digits" in capsys.readouterr().err
+    assert path.read_bytes() == before
+
+
+def test_delete_asks_and_yes_deletes(monkeypatch, tmp_path, capsys):
+    use_tmp_backups(monkeypatch, tmp_path)
+    path = store_with_three(tmp_path)
+    prompts = []
+
+    def answer(prompt):
+        prompts.append(prompt)
+        return "YES"  # any case
+
+    monkeypatch.setattr("builtins.input", answer)
+    assert cli.main(["--data", str(path), "delete", "T003"]) == 0
+    assert prompts == ["Delete T003  2026-12-11  expense  food  -30.00 EUR? [y/N] "]
+    assert [r["id"] for r in read_json(path)] == ["T001", "T002"]
+
+
+@pytest.mark.parametrize("reply", ["n", "", "no", "yess"])
+def test_delete_cancelled_by_any_other_answer(monkeypatch, tmp_path, capsys, reply):
+    deletes = use_tmp_backups(monkeypatch, tmp_path)
+    path = store_with_three(tmp_path)
+    before = path.read_bytes()
+    capsys.readouterr()
+    monkeypatch.setattr("builtins.input", lambda prompt: reply)
+
+    assert cli.main(["--data", str(path), "delete", "T002"]) == 0
+
+    assert "Nothing was deleted." in capsys.readouterr().out
+    assert path.read_bytes() == before
+    assert not deletes.exists()
+
+
+@pytest.mark.parametrize("key", [EOFError, KeyboardInterrupt])
+def test_delete_cancelled_by_ctrl_d_or_ctrl_c(monkeypatch, tmp_path, capsys, key):
+    use_tmp_backups(monkeypatch, tmp_path)
+    path = store_with_three(tmp_path)
+    before = path.read_bytes()
+
+    def press(prompt):
+        raise key
+
+    monkeypatch.setattr("builtins.input", press)
+    assert cli.main(["--data", str(path), "delete", "T002"]) == 0
+    assert "Nothing was deleted." in capsys.readouterr().out
+    assert path.read_bytes() == before
+
+
+def test_delete_refuses_when_the_store_has_invalid_records(monkeypatch, tmp_path, capsys):
+    deletes = use_tmp_backups(monkeypatch, tmp_path)
+    path = tmp_path / "mine.json"
+    good = {"id": "T001", "date": "2026-09-01", "kind": "expense",
+            "category": "food", "amount": 5.0, "currency": "EUR"}
+    path.write_text(json.dumps([good, {**good, "id": "T002", "amount": -1.0}]),
+                    encoding="utf-8")
+    before = path.read_bytes()
+
+    assert cli.main(["--data", str(path), "delete", "T001", "--yes"]) == 1
+
+    assert "has 1 invalid record(s)" in capsys.readouterr().err
+    assert path.read_bytes() == before
+    assert not deletes.exists()
+
+
+def test_failed_backup_deletes_nothing(monkeypatch, tmp_path, capsys):
+    use_tmp_backups(monkeypatch, tmp_path)
+    path = store_with_three(tmp_path)
+    before = path.read_bytes()
+
+    def broken_backup(*args, **kwargs):
+        raise cli.StorageError("cannot create backup (simulated)")
+
+    monkeypatch.setattr(cli, "backup", broken_backup)
+    assert cli.main(["--data", str(path), "delete", "T002", "--yes"]) == 1
+    assert "cannot create backup (simulated)" in capsys.readouterr().err
+    assert path.read_bytes() == before
+
+
+def test_add_after_deleting_the_highest_reuses_its_id(monkeypatch, tmp_path, capsys):
+    use_tmp_backups(monkeypatch, tmp_path)
+    path = store_with_three(tmp_path)
+    cli.main(["--data", str(path), "delete", "T003", "--yes"])
+    capsys.readouterr()
+
+    cli.main(["--data", str(path), "add", "5", "--category", "health", "--date", "2026-12-12"])
+
+    assert "Saved T003" in capsys.readouterr().out  # documented: next_id is highest + 1

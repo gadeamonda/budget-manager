@@ -59,6 +59,7 @@ uv run budget summary
 uv run budget summary --month 2026-11
 uv run budget backup
 uv run budget backup backup.json
+uv run budget delete T028
 uv run budget --help
 uv run budget validate data/demo/sample_transactions.csv
 uv run budget import data/demo/sample_transactions.csv
@@ -79,6 +80,7 @@ entered either way follows exactly the same rules.
 | `summary` | Income, expenses, balance and expenses by category | `--month YYYY-MM` |
 | `backup [FILE]` | Copies the data file to FILE, or to `backups/` with a timestamp | `--keep N` (default 7, timestamped backups only), `--backup-dir` |
 | `interactive` | Enters several transactions in one session | |
+| `delete ID` | Deletes one transaction by id, after asking for confirmation and making a backup in `backups/deletes/` | `--yes` (do not ask, for scripts) |
 | `validate FILE` | Checks a CSV or JSON file and lists every invalid record. Writes nothing | |
 | `import FILE` | Validates a CSV or JSON file and adds its transactions (all or nothing) | |
 | `analyze` | Overview, monthly summary and expense ranking with percentages, per currency (pandas) | `--file FILE`, `--month YYYY-MM`, `--category C`, `--export FOLDER` |
@@ -115,7 +117,7 @@ uv run budget --data /tmp/test.json add 10 --category food
 | --- | --- | --- |
 | 0 | Success | Transaction saved, list shown |
 | 1 | Data file or backup problem | Corrupt JSON, missing columns, invalid records found by `validate` or `import`, nothing to back up |
-| 2 | Invalid input | Negative amount, unknown category, impossible date, an `--export` folder that would overwrite the analyzed file |
+| 2 | Invalid input | Negative amount, unknown category, impossible date, an `--export` folder that would overwrite the analyzed file, `delete` of an id that does not exist |
 
 Errors and warnings are printed to stderr, so normal output can be redirected
 cleanly.
@@ -181,12 +183,35 @@ skipped and why.
 **When the data file has problems:**
 
 - **Invalid records** (negative amount, unknown category, duplicate id...) are
-  skipped with a warning. `list` and `summary` keep working; `add` and
-  `interactive` refuse to save until the file is fixed, because saving would
-  drop the invalid records.
+  skipped with a warning. `list` and `summary` keep working; `add`,
+  `interactive`, `import` and `delete` refuse to save until the file is fixed,
+  because saving would drop the invalid records.
 - **Invalid JSON** (for example a trailing comma) stops every command with
   exit 1 and the line and column of the problem. The file is never modified.
 
+
+## Deleting a transaction
+
+```bash
+uv run budget delete T028
+```
+
+```text
+Delete T028  2026-12-11  expense  food  -18.50 EUR? [y/N] y
+Deleted T028 (backup: backups/deletes/transactions-20261211-153012-123456.json)
+```
+
+- Only `y` or `yes` (any case) deletes. Any other answer, Enter, Ctrl+C or
+  Ctrl+D prints `Nothing was deleted.` and exits with 0. `--yes` skips the
+  question.
+- Before saving, the data file is copied to `backups/deletes/`, with the
+  timestamp to the microsecond in the name. These copies are kept apart from
+  `budget backup`, so its `--keep` rotation never removes them. If the copy
+  fails, nothing is deleted (exit 1).
+- An id with the wrong format, or one that no transaction has, is invalid
+  input (exit 2); the data file is not touched.
+- Like the other commands that save, `delete` refuses to run while the data
+  file has invalid records.
 
 ## Checking and importing files
 
@@ -459,7 +484,8 @@ cover validation rules, budget logic, safe saving (including a simulated disk
 failure in the middle of a write), backups, checking CSV and JSON files
 (missing, repeated and extra columns, column names with spaces, rows with
 too many or too few values, invalid
-records, duplicate ids, missing and empty files), `validate` and `import`, the
+records, duplicate ids, missing and empty files), `validate` and `import`,
+`delete` (confirmation, backup, refusals), the
 first run of each mode, and the pandas analysis.
 
 The analysis tests use five transactions whose results can be checked by
@@ -482,8 +508,12 @@ The invalid files used by the tests are in `tests/fixtures/`.
 - **Only the first error of each record is reported.** A record with two
   problems shows the second one after the first is fixed.
 - **Future dates are accepted**, so planned transactions can be recorded.
-- **No edit or delete command.** Corrections are made by editing the JSON file;
-  invalid edits are caught on the next load.
+- **No edit command.** Delete the transaction and add it again, or edit the
+  JSON file by hand: the next command re-validates it and refuses to write
+  while it has invalid records.
+- **Deleting the highest id lets the next `add` reuse it**, because `next_id`
+  is the highest id + 1. An id in an old export may therefore later name a
+  different transaction.
 - **Two currencies (EUR, USD)**, shown in separate columns; no exchange rates.
 - **Importing the same file twice duplicates its transactions.** Ids are
   renumbered on import, so the program cannot tell a repeated import from new
