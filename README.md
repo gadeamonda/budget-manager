@@ -574,7 +574,7 @@ this README.
 ## Final version (team presentation)
 
 The version the team presents is tagged `final-version`
-(commit [`0b7cdbf`](https://github.com/gadeamonda/budget-manager/commit/0b7cdbfe02ed0eec7459bef0028e5a4fd4538056)).
+(commit [`e0a10fe`](https://github.com/gadeamonda/budget-manager/commit/e0a10fe700c23cd7155b9a0355bf8c9e12669626)).
 It keeps this project as the base and adds rules taken from the other team
 members' versions, one pull request each (#5 to #11, and #14): every copy of a
 duplicated id is rejected, amounts have at most 2 decimals, the category must
