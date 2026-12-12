@@ -471,3 +471,10 @@ def test_add_after_deleting_the_highest_reuses_its_id(monkeypatch, tmp_path, cap
     cli.main(["--data", str(path), "add", "5", "--category", "health", "--date", "2026-12-12"])
 
     assert "Saved T003" in capsys.readouterr().out  # documented: next_id is highest + 1
+
+
+def test_add_accepts_a_currency_from_the_team_list(monkeypatch, tmp_path):
+    use_tmp_folders(monkeypatch, tmp_path)
+    assert cli.main(["add", "1500", "--category", "food", "--currency", "jpy"]) == 0
+    saved = read_json(tmp_path / "prod" / "transactions.json")
+    assert saved[-1]["currency"] == "JPY"

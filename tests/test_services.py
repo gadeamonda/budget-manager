@@ -152,6 +152,17 @@ def test_summarize_keeps_currencies_apart():
     assert result["USD"]["balance"] == -64.0
     assert result["USD"]["expenses_by_category"] == {"food": 64.0}
 
+def test_summarize_sorts_the_currencies_alphabetically():
+    transactions = [
+        Transaction("T001", "2026-09-01", "expense", "food", 1500.0, "JPY"),
+        Transaction("T002", "2026-09-02", "expense", "food", 12.5, "CHF"),
+        Transaction("T003", "2026-09-03", "income", "salary", 3000.0, "CAD"),
+        make("T004", "2026-09-04", "expense", "food", 20.0),
+    ]
+    result = summarize(transactions)
+    assert list(result) == ["CAD", "CHF", "EUR", "JPY"]
+    assert result["JPY"]["expenses"] == 1500.0
+
 # ---------- import_transactions ----------
 
 def test_import_renumbers_after_existing_ids():
