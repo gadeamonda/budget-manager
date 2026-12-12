@@ -203,7 +203,7 @@ def cmd_summary(args, transactions) -> int:
         print("  No transactions.")
         return 0
 
-    currencies = list(summaries)  # already sorted: EUR, USD
+    currencies = list(summaries)  # already sorted alphabetically: CAD, CHF, EUR...
     header = "".join(f"{currency:>{COLUMN_WIDTH}}" for currency in currencies)
     print(f"  {'':<{LABEL_WIDTH}}{header}")
 

@@ -129,7 +129,7 @@ cleanly.
 | `amount` | Number greater than 0, with at most 2 decimal places (`10.999` is rejected; `10.50` and `10.500` are fine, trailing zeros do not count). The sign comes from `kind`. | Text such as `"18.5"` becomes `18.5` |
 | `kind` | `expense` or `income` | Lowercase, spaces removed |
 | `category` | Must fit the `kind`. Income: `salary`, `other`. Expense: `food`, `transport`, `housing`, `entertainment`, `health`, `other` | Lowercase, spaces removed |
-| `currency` | `EUR` and `USD` | Uppercase, spaces removed |
+| `currency` | `CAD`, `CHF`, `EUR`, `JPY`, `USD` | Uppercase, spaces removed |
 | `date` | A real date in exactly `YYYY-MM-DD` format | Spaces removed |
 | `id` | `T` followed by digits, generated automatically | Not changed |
 
@@ -302,7 +302,7 @@ exported files. A wrong month or category is invalid input (exit 2).
 ### Reports
 
 Every amount and percentage is calculated **separately for each currency**:
-EUR and USD are never added together.
+different currencies are never added together.
 
 | Report | Content |
 | --- | --- |
@@ -514,7 +514,8 @@ The invalid files used by the tests are in `tests/fixtures/`.
 - **Deleting the highest id lets the next `add` reuse it**, because `next_id`
   is the highest id + 1. An id in an old export may therefore later name a
   different transaction.
-- **Two currencies (EUR, USD)**, shown in separate columns; no exchange rates.
+- **Five currencies (CAD, CHF, EUR, JPY, USD)**, shown in separate columns; no
+  exchange rates. Every currency, JPY included, accepts up to 2 decimals.
 - **Importing the same file twice duplicates its transactions.** Ids are
   renumbered on import, so the program cannot tell a repeated import from new
   transactions.
@@ -575,9 +576,10 @@ this README.
 The version the team presents is tagged `final-version`
 (commit [`0b7cdbf`](https://github.com/gadeamonda/budget-manager/commit/0b7cdbfe02ed0eec7459bef0028e5a4fd4538056)).
 It keeps this project as the base and adds rules taken from the other team
-members' versions, one pull request each (#5 to #11): every copy of a
+members' versions, one pull request each (#5 to #11, and #14): every copy of a
 duplicated id is rejected, amounts have at most 2 decimals, the category must
 fit the kind, CSV headers with spaces are read and extra columns are ignored
 with a notice, `--export` also writes `invalid_rows.csv`, `analyze --file`
 starts with the record counts, and `delete ID` removes a transaction after
-confirmation and a backup. `uv run pytest`: 191 passed.
+confirmation and a backup, and JPY, CHF and CAD are accepted as currencies.
+`uv run pytest`: 196 passed.

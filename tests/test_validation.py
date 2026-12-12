@@ -141,6 +141,11 @@ def test_currency_accepts_usd():
     assert validate_currency(" usd ") == "USD"
 
 
+@pytest.mark.parametrize("value, expected", [(" jpy ", "JPY"), ("chf", "CHF"), ("Cad", "CAD")])
+def test_currency_accepts_jpy_chf_cad(value, expected):
+    assert validate_currency(value) == expected
+
+
 def test_currency_rejects_unsupported():
     with pytest.raises(ValueError, match="unsupported currency"):
         validate_currency("GBP")

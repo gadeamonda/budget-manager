@@ -18,7 +18,8 @@ EXPENSE_CATEGORIES = {
 # Every known category, whatever the kind (used by validate_category and
 # by analyze --category).
 CATEGORIES = INCOME_CATEGORIES | EXPENSE_CATEGORIES
-CURRENCIES = {"EUR", "USD"}
+# The currencies of the team final version (Ritesh's list).
+CURRENCIES = {"EUR", "USD", "JPY", "CHF", "CAD"}
 DEFAULT_CURRENCY = "EUR"
 
 # Field order used to save and to check records loaded from JSON.
