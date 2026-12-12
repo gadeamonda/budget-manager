@@ -92,8 +92,8 @@ entered. Services are pure functions, which makes them testable without files.
   (exit 1) is deliberately not a subclass of `ValueError` (exit 2), because
   `json.JSONDecodeError` is a `ValueError` and a corrupt file would otherwise be
   reported as a user typing mistake.
-- **Currencies are summarized separately, never converted.** EUR and USD are
-  both accepted, but adding them together would give a meaningless total, and
+- **Currencies are summarized separately, never converted.** CAD, CHF, EUR,
+  JPY and USD are accepted, but adding them would give a meaningless total, and
   a fixed exchange rate would be a guess that goes stale. `summarize()` always
   groups by currency and returns one summary per currency, so there is no way
   to get a mixed total by accident. `summary` shows one column per currency;
@@ -240,7 +240,7 @@ entered. Services are pure functions, which makes them testable without files.
   selection.
 - **Currency is always part of the grouping.** `overview` groups by
   `currency`, `monthly_summary` by `currency` and `month`, `category_ranking`
-  by `currency` and `category`. There is no code path that adds EUR and USD.
+  by `currency` and `category`. There is no code path that adds two currencies.
 - **The percentage denominator is the total expenses of the same currency.**
   It is computed with `groupby(level="currency").transform("sum")`, so each
   row is divided by its own currency's total, and `analyze` prints those
